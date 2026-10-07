@@ -1,0 +1,39 @@
+name: Publish to NuGet
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Build
+        run: dotnet build SinkSharp.sln -c Release
+
+      - name: Pack all packages
+        run: |
+          dotnet pack src/SinkSharp.Core               -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Console      -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.File         -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Enrichers.Azure    -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Dashboard    -c Release -o ./nupkg --no-build
+
+      - name: Push to NuGet (Trusted Publishing)
+        run: |
+          for pkg in ./nupkg/*.nupkg; do
+            dotnet nuget push "$pkg" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done
