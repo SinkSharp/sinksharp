@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet"     Version="0.14.0" />
+    <!-- Serilog: comparison baseline ONLY — not used in the SinkSharp library -->
+    <PackageReference Include="Serilog"             Version="4.1.0" />
+    <PackageReference Include="Serilog.Sinks.File"  Version="6.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Only Core needed — NullSink and SlowSink are defined inline -->
+    <ProjectReference Include="..\..\src\SinkSharp.Core\SinkSharp.Core.csproj" />
+  </ItemGroup>
+</Project>

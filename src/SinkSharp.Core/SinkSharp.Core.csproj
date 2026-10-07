@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <PackageId>SinkSharp.Core</PackageId>
+    <Version>1.0.0</Version>
+    <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID propagation, per-category log levels, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
+    <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9</PackageTags>
+    <Authors>Prabhu</Authors>
+    <Company>IdeaBytes</Company>
+    <Copyright>Copyright © 2026 Prabhu</Copyright>
+    <RepositoryUrl>https://github.com/prabhu/sinksharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/prabhu/sinksharp</PackageProjectUrl>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions"          Version="9.0.0" />
+    <PackageReference Include="System.Threading.Channels"                          Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions"          Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.ObjectPool"                    Version="9.0.0" />
+    <!-- IHealthCheck, HealthCheckResult, IHealthChecksBuilder -->
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks"     Version="9.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

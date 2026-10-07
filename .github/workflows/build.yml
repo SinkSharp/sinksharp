@@ -1,0 +1,25 @@
+name: Build & Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+      - name: Build
+        run: dotnet build SinkSharp.sln -c Release
+      - name: Verify packages pack cleanly
+        run: |
+          dotnet pack src/SinkSharp.Core            -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Console   -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.File      -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Enrichers.Azure -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Dashboard -c Release -o ./nupkg --no-build

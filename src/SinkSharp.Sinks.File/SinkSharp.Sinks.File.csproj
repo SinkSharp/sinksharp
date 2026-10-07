@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <PackageId>SinkSharp.Sinks.File</PackageId>
+    <Version>1.0.0</Version>
+    <Description>Rolling daily JSONL file sink for SinkSharp. Compact Log Event Format (CLEF) compatible. Errors flush immediately — Info/Debug buffer for throughput.</Description>
+    <PackageTags>logging sinksharp file sink jsonl clef rolling</PackageTags>
+    <Authors>Prabhu</Authors>
+    <Company>IdeaBytes</Company>
+    <Copyright>Copyright © 2026 Prabhu</Copyright>
+    <RepositoryUrl>https://github.com/prabhu/sinksharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/prabhu/sinksharp</PackageProjectUrl>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>
