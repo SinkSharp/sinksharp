@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- Background -->
+  <rect width="128" height="128" rx="18" fill="#0f3d5c"/>
+  
+  <!-- Lightning bolt — speed/performance -->
+  <polygon points="72,12 44,68 62,68 56,116 84,60 66,60" 
+           fill="#1a9db8" opacity="0.9"/>
+  
+  <!-- S letterform subtle -->
+  <text x="64" y="122" font-family="Arial,sans-serif" font-size="11" 
+        font-weight="bold" fill="#1a9db8" opacity="0.6" 
+        text-anchor="middle" letter-spacing="1">SINKSHARP</text>
+</svg>
