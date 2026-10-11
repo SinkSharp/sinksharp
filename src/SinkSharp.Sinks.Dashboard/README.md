@@ -62,10 +62,18 @@ await dashboard.StartAsync();
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.0 |
+| SinkSharp.Core | 1.0.2 |
 | Microsoft.AspNetCore.SignalR | (framework reference) |
 
 ## Release notes
+
+### v1.0.1-preview
+- Fixed: SignalR event name `onLog` → `log` (events were not showing in dashboard)
+- Fixed: `LevelShort` — Warning produced `"War"` instead of `"WRN"` breaking level filter
+- Fixed: Hardcoded `/logs/hub` and `/logs/stats` paths → `__SINKSHARP_PATH__` placeholder
+- Fixed: `SetQueue()` now correctly wired in `UseSinkSharpDashboard()` and `DashboardServer`
+- Fixed: `PendingCount` uses counter arithmetic — `ChannelReader.Count` throws on striped channels
+- Fixed: Dashboard stats showed `0 total` for Worker / Console apps — queue passed via constructor
 
 ### v1.0.0-preview
 - Middleware mount — same host/port as your API
@@ -73,15 +81,13 @@ await dashboard.StartAsync();
 - SignalR real-time stream with buffer replay on connect
 - Level filter, full-text search, correlation ID filter
 - Queue stats at `/stats` endpoint
-- Fixed: SignalR event name (`log` not `onLog`)
-- Fixed: `PendingCount` uses safe counter math
 
 ## Links
 
 | | |
 |---|---|
 | 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
-| 🧪 Samples | [https://github.com/SinkSharp/Samples](https://github.com/SinkSharp/Samples) |
+| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
 | 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
 | 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
 | 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |

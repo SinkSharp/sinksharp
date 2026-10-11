@@ -70,7 +70,7 @@ dotnet run
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.0 |
+| SinkSharp.Core | 1.0.2 |
 
 ## Release notes
 
@@ -85,7 +85,7 @@ dotnet run
 | | |
 |---|---|
 | 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
-| 🧪 Samples | [https://github.com/SinkSharp/Samples](https://github.com/SinkSharp/Samples) |
+| 🧪 Samples | [https://github.com/SinkSharp/SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
 | 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
 | 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
 | 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |

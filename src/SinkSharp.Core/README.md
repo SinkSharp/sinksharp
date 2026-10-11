@@ -86,6 +86,11 @@ app.MapHealthChecks("/health");
 
 ## Release notes
 
+### v1.0.2
+- Fixed email regex: `[A-Z|a-z]` → `[A-Za-z]` in `PiiMaskingEnricher`
+- `CorrelationId` captured on caller thread — correctly visible on drainer thread
+- `PendingCount` uses safe counter arithmetic — `ChannelReader.Count` throws on striped channels
+
 ### v1.0.0
 - Striped async channel queue — one channel per CPU core, 891× less lock contention vs Serilog at 32 threads
 - MessageTemplate caching — zero parse cost after first call per unique template
@@ -103,7 +108,7 @@ app.MapHealthChecks("/health");
 |---|---|
 | 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
 | 📦 NuGet | [SinkSharp.Core](https://www.nuget.org/packages/SinkSharp.Core) |
-| 🧪 Samples | [https://github.com/SinkSharp/Samples](https://github.com/SinkSharp/Samples) |
+| 🧪 Samples | [https://github.com/SinkSharp/SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
 | 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
 | 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
 | 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |
