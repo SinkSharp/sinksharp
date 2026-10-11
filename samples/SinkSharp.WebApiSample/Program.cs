@@ -81,7 +81,7 @@ app.MapGet("/orders/{id:int}", (int id, ILogger<Program> logger) =>
     return Results.Ok(new { Id = id, Status = "Processing", Amount = 99.99m });
 });
 
-app.MapPost("/orders", (ILogger<Program> logger) =>
+app.MapGet("/orders/new", (ILogger<Program> logger) =>
 {
     logger.LogInformation("Creating new order for user {Email}", "buyer@example.com");
     // PII masked in log → "buyer@***"
@@ -89,7 +89,7 @@ app.MapPost("/orders", (ILogger<Program> logger) =>
     return Results.Created("/orders/42", new { Id = 42, Status = "Pending" });
 });
 
-app.MapDelete("/orders/{id:int}", (int id, ILogger<Program> logger) =>
+app.MapGet("/orders/{id:int}/cancel", (int id, ILogger<Program> logger) =>
 {
     logger.LogError("Failed to cancel order {OrderId} — payment already captured", id);
     return Results.Problem("Cannot cancel a captured order");

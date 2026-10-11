@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.Console</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Description>Coloured console sink for SinkSharp — high-performance structured logging for .NET 9.</Description>
     <PackageTags>logging sinksharp console sink structured-logging dotnet9</PackageTags>
     <Authors>SinkSharp</Authors>

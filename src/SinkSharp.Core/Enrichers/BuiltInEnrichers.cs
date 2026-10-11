@@ -86,7 +86,7 @@ public sealed class PiiMaskingEnricher : IEnricher
 {
     private static readonly (Regex Pattern, string Mask)[] Rules =
     [
-        (new Regex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b",
+        (new Regex(@"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
             RegexOptions.Compiled), "***@***.***"),
         (new Regex(@"\b\d{4}[- ]?\d{4}[- ]?\d{4}[- ]?\d{4}\b",
             RegexOptions.Compiled), "****-****-****-****"),

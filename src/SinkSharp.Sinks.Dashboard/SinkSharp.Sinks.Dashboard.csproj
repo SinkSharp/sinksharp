@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.Dashboard</PackageId>
-    <Version>1.0.0-preview</Version>
+    <Version>1.0.1-preview</Version>
     <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at a path like /sinksharp/dashboard — no extra port, no extra server. Free alternative to Seq ($500/yr). Preview release.</Description>
     <PackageTags>logging sinksharp dashboard signalr realtime dotnet9 preview</PackageTags>
     <Authors>SinkSharp</Authors>
