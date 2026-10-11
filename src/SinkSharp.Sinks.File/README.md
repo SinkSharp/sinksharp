@@ -1,5 +1,8 @@
 # SinkSharp.Sinks.File
 
+[![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.File.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.File)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE)
+
 Rolling daily JSONL file sink for [SinkSharp](https://www.nuget.org/packages/SinkSharp.Core). Compact Log Event Format (CLEF) compatible.
 
 ## Install
@@ -15,12 +18,44 @@ dotnet add package SinkSharp.Sinks.File
 builder.Services.AddSinkSharp(options => options
     .MinimumLevel(LogLevel.Information)
     .WriteTo(new RollingFileSink("logs", "MyApp")));
-// Creates: logs/MyApp-2026-10-07.jsonl
+// Creates: logs/MyApp-2026-10-08.jsonl
 ```
 
-- Rolls at midnight (UTC)
-- Error/Critical events flush immediately
-- Info/Debug/Warning buffered for throughput
-- Pre-sized dictionary — zero resize per event
+## Features
 
-[GitHub](https://github.com/prabhu/sinksharp) · MIT licence
+- Rolls at midnight UTC — one clean file per day
+- Error / Critical events flush immediately to disk
+- Info / Debug / Warning buffered for throughput
+- Pre-sized property dictionary — zero resize per event
+- Cached `JsonSerializerOptions` — zero allocation overhead per serialisation
+
+## Output format (JSONL / CLEF)
+
+```json
+{"@t":"2026-10-08T10:30:00.000Z","@l":"Information","@m":"Order 42 placed","orderId":42,"correlationId":"a1b2c3","environment":"Production"}
+```
+
+## Dependencies
+
+| Package | Version |
+|---|---|
+| SinkSharp.Core | 1.0.0 |
+| System.Text.Json | 9.0.0 |
+
+## Release notes
+
+### v1.0.0
+- Rolling daily JSONL output
+- Immediate flush for Error / Critical
+- Cached JsonSerializerOptions — zero overhead per event
+- Pre-sized property dictionary
+
+## Links
+
+| | |
+|---|---|
+| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
+| 🧪 Samples | [https://github.com/SinkSharp/Samples](https://github.com/SinkSharp/Samples) |
+| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
+| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |

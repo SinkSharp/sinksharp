@@ -1,18 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
-    <PropertyGroup>
+      <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.Console</PackageId>
-    <Version>1.0.0</Version>
-    <Description>Coloured console sink for SinkSharp structured logging.</Description>
-    <PackageTags>logging sinksharp console sink</PackageTags>
-    <Authors>Prabhu</Authors>
-    <Company>IdeaBytes</Company>
-    <Copyright>Copyright © 2026 Prabhu</Copyright>
-    <RepositoryUrl>https://github.com/prabhu/sinksharp</RepositoryUrl>
+    <Version>1.0.1</Version>
+    <Description>Coloured console sink for SinkSharp — high-performance structured logging for .NET 9.</Description>
+    <PackageTags>logging sinksharp console sink structured-logging dotnet9</PackageTags>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <RepositoryUrl>https://github.com/SinkSharp/sinksharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageProjectUrl>https://github.com/prabhu/sinksharp</PackageProjectUrl>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• Striped async channel queue (one per CPU core)
+• MessageTemplate caching — zero parse cost after first call
+• LogEvent object pool — reduced GC pressure
+• Built-in PII masking (email, credit card, SSN, phone)
+• Correlation ID auto-propagation via AsyncLocal
+• Per-category log level overrides
+• MEL ILogger&lt;T&gt; compatible — no code changes needed
+• Full GitHub Actions Trusted Publishing support
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+    </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -25,5 +38,6 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

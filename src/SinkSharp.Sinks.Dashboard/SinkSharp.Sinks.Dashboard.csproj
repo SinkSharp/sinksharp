@@ -1,19 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
-    <PropertyGroup>
+      <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
-    <OutputType>Library</OutputType>
     <PackageId>SinkSharp.Sinks.Dashboard</PackageId>
-    <Version>1.0.0-preview</Version>
-    <Description>Embedded real-time log dashboard for SinkSharp. Streams live events to localhost:5341 via SignalR — free alternative to Seq. Preview release.</Description>
-    <PackageTags>logging sinksharp dashboard signalr realtime</PackageTags>
-    <Authors>Prabhu</Authors>
-    <Company>IdeaBytes</Company>
-    <Copyright>Copyright © 2026 Prabhu</Copyright>
-    <RepositoryUrl>https://github.com/prabhu/sinksharp</RepositoryUrl>
+    <Version>1.0.1-preview</Version>
+    <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at a path like /sinksharp/dashboard — no extra port, no extra server. Free alternative to Seq ($500/yr). Preview release.</Description>
+    <PackageTags>logging sinksharp dashboard signalr realtime dotnet9 preview</PackageTags>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <RepositoryUrl>https://github.com/SinkSharp/sinksharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageProjectUrl>https://github.com/prabhu/sinksharp</PackageProjectUrl>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• Striped async channel queue (one per CPU core)
+• MessageTemplate caching — zero parse cost after first call
+• LogEvent object pool — reduced GC pressure
+• Built-in PII masking (email, credit card, SSN, phone)
+• Correlation ID auto-propagation via AsyncLocal
+• Per-category log level overrides
+• MEL ILogger&lt;T&gt; compatible — no code changes needed
+• Full GitHub Actions Trusted Publishing support
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+    </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
@@ -29,5 +41,6 @@
 
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

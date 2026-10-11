@@ -1,6 +1,9 @@
 # SinkSharp.Sinks.Console
 
-Coloured console sink for [SinkSharp](https://www.nuget.org/packages/SinkSharp.Core).
+[![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Console.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Console)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE)
+
+Coloured console sink for [SinkSharp](https://www.nuget.org/packages/SinkSharp.Core) — high-performance structured logging for .NET 9.
 
 ## Install
 
@@ -17,6 +20,34 @@ builder.Services.AddSinkSharp(options => options
     .WriteTo(new ColoredConsoleSink()));
 ```
 
-Colours: Debug=grey, Info=default, Warn=yellow, Error=red, Critical=dark-red.
+## Log level colours
 
-[GitHub](https://github.com/prabhu/sinksharp) · MIT licence
+| Level | Colour |
+|---|---|
+| Debug | Grey |
+| Information | Default |
+| Warning | Yellow |
+| Error | Red |
+| Critical | Dark red |
+
+## Dependencies
+
+| Package | Version |
+|---|---|
+| SinkSharp.Core | 1.0.0 |
+
+## Release notes
+
+### v1.0.0
+- ANSI colour output for all log levels
+- Writes on background drainer thread — zero caller-thread blocking
+
+## Links
+
+| | |
+|---|---|
+| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
+| 🧪 Samples | [https://github.com/SinkSharp/Samples](https://github.com/SinkSharp/Samples) |
+| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
+| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |
