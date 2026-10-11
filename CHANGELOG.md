@@ -1,5 +1,44 @@
 # Changelog
 
+## [1.0.2] — 2026-10-12
+
+### SinkSharp.Core 1.0.2
+
+**Bug fixes**
+- Fixed email regex: `[A-Z|a-z]` corrected to `[A-Za-z]` in `PiiMaskingEnricher`
+  (`|` inside `[]` is a literal character, not alternation — no functional impact
+  since no real email TLD contains `|`, but technically incorrect)
+- Fixed `CorrelationId` captured on caller thread in `SinkSharpLogger.BuildEvent()`
+  (`AsyncLocal` is not visible on the drainer thread — correlation ID was blank on log events)
+- Fixed `PendingCount` uses safe counter arithmetic (`TotalEnqueued - TotalProcessed - TotalDropped`)
+  (`ChannelReader.Count` throws `NotSupportedException` on striped channel configurations)
+
+---
+
+## [1.0.1] — 2026-10-11
+
+### SinkSharp.Sinks.Console 1.0.1
+
+**New features**
+- Added `showFullCategory` parameter — show full namespace (e.g. `MyApp.Services.OrderService`)
+  like Serilog `{SourceContext}`; default `false` (short name only)
+- Added `showSourceContext` parameter — include full category in the properties output line;
+  default `false`
+
+### SinkSharp.Sinks.Dashboard 1.0.1-preview
+
+**Bug fixes**
+- Fixed: SignalR event name `onLog` → `log` — events were not appearing in the dashboard
+- Fixed: `LevelShort` switch — `Warning` produced `"War"` instead of `"WRN"`, breaking the level filter
+- Fixed: Hardcoded `/logs/hub` and `/logs/stats` paths replaced with `__SINKSHARP_PATH__` placeholder —
+  dashboard failed when mounted on any path other than `/logs`
+- Fixed: `SetQueue()` now correctly wired in both `UseSinkSharpDashboard()` and `DashboardServer` —
+  queue stats showed `0 total` for Worker and Console apps
+- Fixed: `DashboardServer` accepts queue via constructor parameter — separate DI container
+  could not resolve the queue from the host DI container
+
+---
+
 ## [1.0.0] — 2026-10-06
 
 ### Initial release
