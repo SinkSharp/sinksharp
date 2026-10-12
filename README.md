@@ -284,11 +284,11 @@ Info/Warn/Debug ──→ Bounded channel (DropOldest on overflow)
 
 | Package | Version | Description |
 |---|---|---|
-| `SinkSharp.Core` | 1.0.0 | Queue, pipeline, builder, MEL integration, health check |
-| `SinkSharp.Sinks.Console` | 1.0.0 | Coloured console output |
+| `SinkSharp.Core` | 1.0.2 | Queue, pipeline, builder, MEL integration, health check |
+| `SinkSharp.Sinks.Console` | 1.0.1 | Coloured console output |
 | `SinkSharp.Sinks.File` | 1.0.0 | Rolling daily JSONL file sink |
 | `SinkSharp.Enrichers.Azure` | 1.0.0 | Region, resource group, slot name, pod name |
-| `SinkSharp.Sinks.Dashboard` | 1.0.0-preview | Embedded localhost:5341 real-time dashboard |
+| `SinkSharp.Sinks.Dashboard` | 1.0.4-preview | Embedded localhost:5341 real-time dashboard |
 
 ---
 
