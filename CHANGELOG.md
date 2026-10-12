@@ -4,6 +4,13 @@
 
 ### SinkSharp.Sinks.Dashboard 1.0.3-preview
 
+**New features**
+- Added `AddSinkSharpDashboardRedis()` — reuse your existing Redis instance as a
+  SignalR backplane for multi-pod / Kubernetes deployments. All replicas stream logs
+  to the same dashboard session. Safe to share with IDistributedCache, session,
+  rate limiting — uses isolated `SinkSharp` channel prefix by default.
+  Requires `Microsoft.AspNetCore.SignalR.StackExchangeRedis` NuGet package.
+
 **Bug fixes**
 - Fixed: Dashboard hub and stats URLs now derived from `window.location.pathname` at runtime
   instead of being injected server-side — works correctly with `app.UsePathBase()`,
