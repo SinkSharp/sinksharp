@@ -34,10 +34,17 @@ builder.Services.AddSinkSharp(options => options
     .WithEnvironment(builder.Environment.ApplicationName, builder.Environment.EnvironmentName)
     .WithPiiMasking()
     .WithDashboard(out dashSink)
-    .WriteTo(new ColoredConsoleSink())
+    .WriteTo(new ColoredConsoleSink(showFullCategory: true))
     .WriteTo(new RollingFileSink("logs", "scoped-sample")));
 
 builder.Services.AddSinkSharpDashboard(dashSink);
+    // ── Multi-pod option — uncomment when running 2+ Kubernetes replicas ─────────
+    // Requires: dotnet add package Microsoft.AspNetCore.SignalR.StackExchangeRedis
+    // builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
+    //     signalR.AddStackExchangeRedis(
+    //         builder.Configuration["Redis:ConnectionString"]!,
+    //         options => options.Configuration.ChannelPrefix =
+    //             StackExchange.Redis.RedisChannel.Literal("MyApp.SinkSharp")));
 
 // Register services that use ILogger<T> — correlation flows through all of them
 builder.Services.AddScoped<OrderService>();

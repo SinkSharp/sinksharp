@@ -20,6 +20,32 @@ builder.Services.AddSinkSharp(options => options
     .WriteTo(new ColoredConsoleSink()));
 ```
 
+## Parameters
+
+```csharp
+new ColoredConsoleSink(
+    showFullCategory: false,   // true = full namespace (e.g. MyApp.Services.OrderService)
+                               //        like Serilog {SourceContext}
+                               // false = short name only (e.g. OrderService) — default
+    showSourceContext: false    // true  = include full category in the properties line
+                               // false = omit from properties line — default
+)
+```
+
+### Example — showFullCategory: true
+
+```
+19:42:01.263  INF  MyApp.Services.OrderService  Order 1001 placed by user 42
+19:42:01.271  WRN  MyApp.Infrastructure.Cache   Cache miss for key order:1001
+```
+
+### Example — showFullCategory: false (default)
+
+```
+19:42:01.263  INF  OrderService   Order 1001 placed by user 42
+19:42:01.271  WRN  Cache          Cache miss for key order:1001
+```
+
 ## Log level colours
 
 | Level | Colour |
@@ -34,9 +60,13 @@ builder.Services.AddSinkSharp(options => options
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.0 |
+| SinkSharp.Core | 1.0.1 |
 
 ## Release notes
+
+### v1.0.1
+- Added `showFullCategory` parameter — show full namespace like Serilog `{SourceContext}`
+- Added `showSourceContext` parameter — include full category in properties line
 
 ### v1.0.0
 - ANSI colour output for all log levels
@@ -47,7 +77,7 @@ builder.Services.AddSinkSharp(options => options
 | | |
 |---|---|
 | 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
-| 🧪 Samples | [https://github.com/SinkSharp/Samples](https://github.com/SinkSharp/Samples) |
+| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
 | 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
 | 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
 | 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |

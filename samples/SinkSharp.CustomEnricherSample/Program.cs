@@ -35,10 +35,17 @@ builder.Services.AddSinkSharp(options => options
     .WithEnricher(new TenantEnricher())       // adds TenantId from AsyncLocal
     .WithEnricher(new BuildInfoEnricher())    // adds AppVersion, BuildEnv, CommitSha
     .WithDashboard(out dashSink)
-    .WriteTo(new ColoredConsoleSink())
+    .WriteTo(new ColoredConsoleSink(showFullCategory: true, showSourceContext: true))
     .WriteTo(new RollingFileSink("logs", "enricher-sample")));
 
 builder.Services.AddSinkSharpDashboard(dashSink);
+    // ── Multi-pod option — uncomment when running 2+ Kubernetes replicas ─────────
+    // Requires: dotnet add package Microsoft.AspNetCore.SignalR.StackExchangeRedis
+    // builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
+    //     signalR.AddStackExchangeRedis(
+    //         builder.Configuration["Redis:ConnectionString"]!,
+    //         options => options.Configuration.ChannelPrefix =
+    //             StackExchange.Redis.RedisChannel.Literal("MyApp.SinkSharp")));
 
 var app = builder.Build();
 
