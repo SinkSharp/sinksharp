@@ -15,6 +15,7 @@ Complete working samples covering every use case. Each sample is self-contained 
 | **SinkSharp.MultiSinkSample** | Console + File + Dashboard + AuditFile simultaneously | `dotnet run` → https://localhost:5001/sinksharp/dashboard |
 | **SinkSharp.HealthCheckSample** | Health check states, K8s probes, multi-check aggregation | `dotnet run` → https://localhost:5001/health/detail |
 | **SinkSharp.ScopedLoggingSample** | Correlation through 3 services, parallel tasks, nested scopes | `dotnet run` → https://localhost:5001/sinksharp/dashboard |
+| **SinkSharp.MultiPodSample** | Both dashboard options — single pod + Redis multi-pod | `dotnet run` → https://localhost:{port}/sinksharp/dashboard |
 | **SinkSharp.AzureSample** | Azure enricher — App Service, AKS, Container Apps | `dotnet run` → https://localhost:5001 |
 
 ---
@@ -164,7 +165,7 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard");
 dotnet add package SinkSharp.Core                          # 1.0.2
 dotnet add package SinkSharp.Sinks.Console                  # 1.0.1
 dotnet add package SinkSharp.Sinks.File                     # 1.0.0
-dotnet add package SinkSharp.Sinks.Dashboard --prerelease    # 1.0.3-preview
+dotnet add package SinkSharp.Sinks.Dashboard --prerelease    # 1.0.4-preview
 dotnet add package SinkSharp.Enrichers.Azure                # 1.0.0
 ```
 

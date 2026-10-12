@@ -1,8 +1,8 @@
 # Changelog
 
-## [1.0.3-preview] — 2026-10-12
+## [1.0.4-preview] — 2026-10-12
 
-### SinkSharp.Sinks.Dashboard 1.0.3-preview
+### SinkSharp.Sinks.Dashboard 1.0.4-preview
 
 **New features**
 - Added `AddSinkSharpDashboardRedis()` — reuse your existing Redis instance as a

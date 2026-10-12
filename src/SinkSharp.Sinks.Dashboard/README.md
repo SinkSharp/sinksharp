@@ -183,7 +183,7 @@ builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
 
 ## Release notes
 
-### v1.0.3-preview
+### v1.0.4-preview
 - Added: `AddSinkSharpDashboardRedis()` — multi-pod support reusing existing Redis instance
 - Fixed: Dashboard hub and stats URLs derived from `window.location.pathname` at runtime
   — works correctly with `UsePathBase()`, reverse proxies, Kubernetes path prefixes
