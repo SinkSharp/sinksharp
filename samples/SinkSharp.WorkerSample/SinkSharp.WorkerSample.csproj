@@ -9,6 +9,6 @@
     <PackageReference Include="SinkSharp.Core" Version="1.0.2" />
     <PackageReference Include="SinkSharp.Sinks.Console" Version="1.0.1" />
     <PackageReference Include="SinkSharp.Sinks.File" Version="1.0.0" />
-    <PackageReference Include="SinkSharp.Sinks.Dashboard" Version="1.0.1-preview" />
+    <PackageReference Include="SinkSharp.Sinks.Dashboard" Version="1.0.3-preview" />
   </ItemGroup>
 </Project>

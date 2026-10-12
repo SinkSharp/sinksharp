@@ -61,12 +61,11 @@ public static class DashboardMiddlewareExtensions
         if (queue is not null)
             sink.SetQueue(queue);
 
-        // Dashboard UI — serves the HTML page
+        // Dashboard UI — serves the self-contained HTML page.
+        // JS derives hub and stats URLs from window.location.pathname at runtime,
+        // so PathBase, reverse proxies and any path prefix work automatically.
         app.MapGet(pathPrefix, () =>
-            Results.Content(
-                // Inject the actual path prefix so JS connects to the right hub URL
-                DashboardHtml.Content.Replace("__SINKSHARP_PATH__", pathPrefix),
-                "text/html"));
+            Results.Content(DashboardHtml.Content, "text/html"));
 
         // SignalR hub — real-time event stream
         app.MapHub<LogHub>($"{pathPrefix}/hub");

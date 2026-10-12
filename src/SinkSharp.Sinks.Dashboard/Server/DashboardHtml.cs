@@ -229,8 +229,15 @@ let services    = new Map(); // service → count
 const MAX_DISPLAY = 500;
 
 // ── SignalR ─────────────────────────────────────────────────────────────────
+// Derive hub and stats URLs from the current page URL.
+// This works correctly with UsePathBase(), reverse proxies, and
+// any path prefix — no server-side injection needed.
+const dashPath = window.location.pathname.replace(/\/+$/, '');
+const hubUrl   = dashPath + '/hub';
+const statsUrl = dashPath + '/stats';
+
 const conn = new signalR.HubConnectionBuilder()
-    .withUrl('__SINKSHARP_PATH__/hub')
+    .withUrl(hubUrl)
     .withAutomaticReconnect()
     .build();
 
@@ -253,7 +260,7 @@ conn.start()
 // ── Stats polling ────────────────────────────────────────────────────────────
 setInterval(async () => {
     try {
-        const r = await fetch('__SINKSHARP_PATH__/stats');
+        const r = await fetch(statsUrl);
         const s = await r.json();
         document.getElementById('stat-errors').textContent    = fmt(s.errorCount);
         document.getElementById('stat-warns').textContent     = fmt(s.warnCount);
