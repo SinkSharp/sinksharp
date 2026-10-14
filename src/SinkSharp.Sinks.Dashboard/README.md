@@ -252,7 +252,7 @@ builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.2 |
+| SinkSharp.Core | 1.0.3 |
 | Microsoft.AspNetCore.SignalR | ASP.NET Core framework |
 | Microsoft.AspNetCore.SignalR.StackExchangeRedis | Optional — multi-pod only |
 

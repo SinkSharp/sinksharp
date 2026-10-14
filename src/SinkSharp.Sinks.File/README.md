@@ -39,7 +39,7 @@ builder.Services.AddSinkSharp(options => options
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.2 |
+| SinkSharp.Core | 1.0.3 |
 | System.Text.Json | 9.0.0 |
 
 ## Release notes

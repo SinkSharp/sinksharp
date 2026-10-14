@@ -284,7 +284,7 @@ Info/Warn/Debug ──→ Bounded channel (DropOldest on overflow)
 
 | Package | Version | Description |
 |---|---|---|
-| `SinkSharp.Core` | 1.0.2 | Queue, pipeline, builder, MEL integration, health check |
+| `SinkSharp.Core` | 1.0.3 | Queue, pipeline, builder, MEL integration, health check |
 | `SinkSharp.Sinks.Console` | 1.0.1 | Coloured console output with `showFullCategory` / `showSourceContext` params |
 | `SinkSharp.Sinks.File` | 1.0.0 | Rolling daily JSONL file sink |
 | `SinkSharp.Enrichers.Azure` | 1.0.0 | Region, resource group, slot name, pod name |

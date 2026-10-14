@@ -19,7 +19,7 @@ v1.0.0 — Initial release
 • Striped async channel queue (one per CPU core)
 • MessageTemplate caching — zero parse cost after first call
 • LogEvent object pool — reduced GC pressure
-• Built-in PII masking (email, credit card, SSN, phone)
+• Built-in PII masking (email, credit card, SSN, phone) 
 • Correlation ID auto-propagation via AsyncLocal
 • Per-category log level overrides
 • MEL ILogger&lt;T&gt; compatible — no code changes needed
