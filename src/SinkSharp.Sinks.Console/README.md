@@ -60,7 +60,7 @@ new ColoredConsoleSink(
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.3 |
+| SinkSharp.Core | 1.0.1 |
 
 ## Release notes
 

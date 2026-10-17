@@ -5,19 +5,13 @@ namespace SinkSharp.Sinks.Dashboard.Server;
 /// embedded Kestrel server. No build step, no node_modules, no CDN required
 /// for the core UI. SignalR client loaded from CDN.
 ///
-/// Features:
-///   • Real-time log stream via SignalR
-///   • Filter by level (All / INF / WRN / ERR)
-///   • Search by message or service name
-///   • Click row → full structured detail + stack trace
-///   • Stats bar: total / errors / queue depth / uptime
-///   • Pause / resume live stream
-///   • Correlation ID click → filter all events from same request
-///   • Dark mode auto (follows OS)
+/// Auth mode is injected at serve time by replacing __AUTH_MODE__ with
+/// 'none', 'token', or 'bearer' — the JS uses this to decide how to
+/// send tokens to the hub and stats endpoints.
 /// </summary>
 internal static class DashboardHtml
 {
-    public const string Content = """
+    public static string Content = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -26,328 +20,688 @@ internal static class DashboardHtml
 <title>SinkSharp Dashboard</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
 <style>
-  :root {
-    --bg:      #0f1117;
-    --bg2:     #181c27;
-    --bg3:     #1e2333;
-    --border:  #2a2f42;
-    --text:    #e2e8f0;
-    --muted:   #64748b;
-    --accent:  #6366f1;
-    --inf:     #22c55e;
-    --wrn:     #f59e0b;
-    --err:     #ef4444;
-    --dbg:     #64748b;
-    --radius:  6px;
-    --mono:    'JetBrains Mono','Fira Code','Cascadia Code',monospace;
-    --sans:    -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
-  }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg:#f8fafc; --bg2:#ffffff; --bg3:#f1f5f9;
-      --border:#e2e8f0; --text:#1e293b; --muted:#94a3b8;
-    }
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{background:var(--bg);color:var(--text);font-family:var(--sans);
-       font-size:13px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+:root{
+  --bg:#0d1117;--bg2:#161b24;--bg3:#1c2333;--bg4:#212840;
+  --border:#2a3347;--border2:#374460;
+  --text:#e2e8f2;--text2:#a0aec0;--muted:#64748b;
+  --accent:#6366f1;--accent2:#818cf8;--accent3:#c7d2fe;
+  --inf:#22c55e;--inf2:#86efac;
+  --wrn:#f59e0b;--wrn2:#fcd34d;
+  --err:#ef4444;--err2:#fca5a5;
+  --dbg:#64748b;--dbg2:#94a3b8;
+  --crt:#f97316;--crt2:#fdba74;
+  --radius:5px;
+  --mono:'JetBrains Mono','Fira Code','Cascadia Code',monospace;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+}
+[data-theme="light"]{
+  --bg:#f1f5f9;--bg2:#ffffff;--bg3:#e8edf5;--bg4:#dde3ee;
+  --border:#cbd5e1;--border2:#94a3b8;
+  --text:#0f172a;--text2:#334155;--muted:#64748b;
+  --accent:#4f46e5;--accent2:#6366f1;--accent3:#4338ca;
+  --inf:#16a34a;--inf2:#15803d;
+  --wrn:#b45309;--wrn2:#92400e;
+  --err:#dc2626;--err2:#b91c1c;
+  --dbg:#475569;--dbg2:#334155;
+  --crt:#c2410c;--crt2:#9a3412;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12px;height:100vh;display:flex;flex-direction:column;overflow:hidden}
 
-  /* ── Top bar ── */
-  #topbar{display:flex;align-items:center;gap:12px;padding:0 16px;
-          height:48px;background:var(--bg2);border-bottom:1px solid var(--border);
-          flex-shrink:0}
-  #logo{font-size:15px;font-weight:600;color:var(--text);letter-spacing:-.3px}
-  #logo span{color:var(--accent)}
-  .stat-pill{display:flex;align-items:center;gap:5px;padding:3px 10px;
-             border-radius:20px;font-size:11px;font-weight:500;
-             background:var(--bg3);border:1px solid var(--border)}
-  .stat-pill.err{border-color:#ef444444;color:var(--err)}
-  .stat-pill.wrn{color:var(--wrn)}
-  .stat-pill.live{color:var(--inf)}
-  .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
-  #topbar-right{margin-left:auto;display:flex;align-items:center;gap:8px}
-  .chip{padding:4px 12px;border-radius:20px;border:1px solid var(--border);
-        cursor:pointer;color:var(--muted);font-size:11px;font-weight:500;
-        background:transparent;transition:all .15s}
-  .chip.active{border-color:var(--accent);color:var(--accent);background:#6366f115}
-  #btn-pause{padding:4px 14px;border-radius:var(--radius);border:1px solid var(--border);
-             background:var(--bg3);color:var(--text);cursor:pointer;font-size:12px}
-  #btn-pause:hover{border-color:var(--accent)}
+/* ── TOP BAR ── */
+#topbar{display:grid;grid-template-columns:auto 1fr auto;align-items:center;height:42px;padding:0 14px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;gap:0}
+#topbar-left{display:flex;align-items:center;gap:8px}
+#topbar-center{display:flex;align-items:center;gap:6px;padding:0 8px}
+#topbar-right{display:flex;align-items:center;gap:5px;justify-content:flex-end}
+#logo{display:flex;align-items:center;gap:7px;cursor:default;margin-right:2px}
+.logo-img{width:24px;height:24px;border-radius:5px;flex-shrink:0;object-fit:contain}
+#logo-text{font-size:13px;font-weight:700;letter-spacing:-.3px;color:var(--text)}
+#logo .spark{color:var(--accent2)}
+.tb-sep{width:1px;height:18px;background:var(--border2);margin:0 4px;flex-shrink:0}
+.tb-pill{display:flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;font-size:11px;font-weight:500;border:1px solid var(--border2);background:var(--bg3);white-space:nowrap}
+.tb-pill .dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.tb-pill.live{color:var(--inf);border-color:rgba(34,197,94,.19)}
+.tb-pill.live .dot{animation:blink 2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+.tb-pill.warn{color:var(--wrn);border-color:rgba(245,158,11,.19)}
+.tb-pill.warn .dot{animation:blink 1.2s infinite}
+.tb-pill.err-pill{color:var(--err);border-color:rgba(239,68,68,.19)}
+.tb-pill.dim{color:var(--text2)}
+#topbar-right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.tb-btn{display:flex;align-items:center;gap:4px;padding:4px 9px;border:1px solid var(--border2);border-radius:var(--radius);background:transparent;color:var(--text2);font-size:11px;cursor:pointer;font-family:var(--sans);white-space:nowrap;transition:all .12s}
+.tb-btn:hover{background:var(--bg3);color:var(--text);border-color:var(--border2)}
+.tb-btn.on{background:var(--bg4);color:var(--accent2);border-color:rgba(99,102,241,.38)}
+.tb-btn.pause-on{background:rgba(245,158,11,.09);color:var(--wrn);border-color:rgba(245,158,11,.31)}
+.tb-btn svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 
-  /* ── Layout ── */
-  #layout{display:flex;flex:1;overflow:hidden}
+/* ── TOKEN BAR ── */
+#token-bar{display:none;align-items:center;gap:8px;padding:5px 14px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+#token-bar-msg{font-size:11px;color:var(--text2);white-space:nowrap}
+#token-input{flex:1;max-width:360px;padding:4px 8px;border:1px solid var(--border2);border-radius:var(--radius);background:var(--bg3);color:var(--text);font-size:11px;font-family:var(--mono);outline:none}
+#token-input:focus{border-color:var(--accent)}
+.token-apply{padding:4px 12px;background:var(--accent);color:#fff;border:none;border-radius:var(--radius);cursor:pointer;font-size:11px;font-family:var(--sans);white-space:nowrap}
+.token-apply:hover{background:var(--accent2)}
 
-  /* ── Sidebar ── */
-  #sidebar{width:160px;border-right:1px solid var(--border);
-           background:var(--bg2);flex-shrink:0;overflow-y:auto;padding:8px 0}
-  .sb-section{padding:10px 14px 4px;font-size:10px;color:var(--muted);
-              letter-spacing:.08em;text-transform:uppercase}
-  .sb-item{display:flex;align-items:center;justify-content:space-between;
-           padding:6px 14px;cursor:pointer;color:var(--muted);font-size:12px;
-           border-left:2px solid transparent;transition:all .1s}
-  .sb-item:hover{background:var(--bg3);color:var(--text)}
-  .sb-item.active{color:var(--text);background:var(--bg3);border-left-color:var(--accent)}
-  .sb-count{font-size:10px;padding:1px 6px;border-radius:10px;
-            background:var(--bg);color:var(--muted)}
-  .sb-count.err{background:#ef444422;color:var(--err)}
+/* ── STATS BAR ── */
+#statsbar{display:flex;align-items:stretch;height:30px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;padding:0 2px}
+.st{display:flex;align-items:center;gap:7px;padding:0 14px;border-right:1px solid var(--border);cursor:default}
+.st:last-child{border-right:none;margin-left:auto}
+.st-lbl{font-size:10px;color:var(--muted);letter-spacing:.3px;text-transform:uppercase}
+.st-val{font-size:11px;font-weight:600;font-family:var(--mono)}
+.st-val.c-err{color:var(--err)}
+.st-val.c-wrn{color:var(--wrn)}
+.st-val.c-ok{color:var(--inf)}
+.st-val.c-dim{color:var(--text2)}
+.st-val.c-acc{color:var(--accent2)}
 
-  /* ── Main area ── */
-  #main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+/* ── LAYOUT ── */
+#layout{display:flex;flex:1;overflow:hidden}
 
-  /* ── Search bar ── */
-  #searchbar{display:flex;gap:8px;padding:8px 12px;
-             border-bottom:1px solid var(--border);background:var(--bg2);flex-shrink:0}
-  #search-input{flex:1;background:var(--bg3);border:1px solid var(--border);
-                border-radius:var(--radius);padding:5px 10px;color:var(--text);
-                font-size:12px;outline:none;font-family:var(--sans)}
-  #search-input:focus{border-color:var(--accent)}
-  #search-input::placeholder{color:var(--muted)}
-  #btn-clear{padding:5px 10px;border-radius:var(--radius);border:1px solid var(--border);
-             background:var(--bg3);color:var(--muted);cursor:pointer;font-size:11px}
+/* ── SIDEBAR ── */
+#sidebar{width:168px;flex-shrink:0;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.sb-hd{padding:8px 12px 3px;font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+.sb-lf{display:flex;align-items:center;justify-content:space-between;padding:5px 10px 5px 12px;cursor:pointer;border-left:2px solid transparent;transition:all .1s}
+.sb-lf:hover{background:var(--bg3)}
+.sb-lf.active{background:var(--bg3);border-left-color:var(--accent)}
+.sb-lf-l{display:flex;align-items:center;gap:7px}
+.lf-pip{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.lf-nm{font-size:11px;font-weight:500;color:var(--text2)}
+.sb-lf.active .lf-nm{color:var(--text)}
+.lf-ct{font-size:10px;color:var(--muted);font-family:var(--mono);padding:1px 5px;border-radius:10px;background:var(--bg)}
+.lf-ct.has-err{background:rgba(239,68,68,.1);color:var(--err)}
+.lf-ct.has-wrn{background:rgba(245,158,11,.1);color:var(--wrn)}
+.sb-sep{height:1px;background:var(--border);margin:6px 0}
+.svc-wrap{flex:1;overflow-y:auto;padding:0 0 6px}
+.svc-row{display:flex;align-items:center;justify-content:space-between;padding:5px 10px 5px 12px;cursor:pointer;border-left:2px solid transparent;transition:all .1s}
+.svc-row:hover{background:var(--bg3)}
+.svc-row.active{background:var(--bg3);border-left-color:var(--accent2)}
+.svc-nm{font-size:11px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.svc-row.active .svc-nm{color:var(--accent2)}
+.svc-ct{font-size:10px;color:var(--muted);font-family:var(--mono)}
+.sb-foot{padding:6px 10px;border-top:1px solid var(--border)}
+.sb-ver{font-size:9px;color:var(--muted);text-align:center}
 
-  /* ── Log list ── */
-  #log-list{flex:1;overflow-y:auto;font-family:var(--mono)}
-  .log-row{display:grid;grid-template-columns:80px 38px 100px 1fr;
-           gap:0 10px;padding:5px 12px;border-bottom:1px solid var(--border);
-           cursor:pointer;align-items:center;transition:background .08s}
-  .log-row:hover{background:var(--bg3)}
-  .log-row.selected{background:#6366f115;border-left:2px solid var(--accent)}
-  .log-row.new-row{animation:flash .4s ease-out}
-  @keyframes flash{from{background:#6366f130}to{background:transparent}}
-  .log-time{color:var(--muted);font-size:11px}
-  .log-level{font-size:10px;font-weight:700;padding:2px 4px;border-radius:3px;
-             text-align:center;font-family:var(--sans)}
-  .lvl-INF{background:#22c55e20;color:var(--inf)}
-  .lvl-DBG{background:#64748b20;color:var(--dbg)}
-  .lvl-WRN{background:#f59e0b20;color:var(--wrn)}
-  .lvl-ERR,.lvl-CRT{background:#ef444420;color:var(--err)}
-  .log-svc{color:var(--muted);font-size:11px;overflow:hidden;
-           text-overflow:ellipsis;white-space:nowrap}
-  .log-msg{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .log-msg.err{color:var(--err)}
-  .log-msg.wrn{color:var(--wrn)}
+/* ── MAIN ── */
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
 
-  /* ── Detail pane ── */
-  #detail{height:220px;flex-shrink:0;border-top:1px solid var(--border);
-          background:var(--bg2);overflow-y:auto;padding:12px 16px}
-  #detail-empty{color:var(--muted);font-size:12px;padding:8px 0}
-  .detail-grid{display:grid;grid-template-columns:130px 1fr;gap:4px 12px;
-               margin-bottom:10px}
-  .dk{font-size:11px;color:var(--muted);font-family:var(--sans)}
-  .dv{font-size:11px;color:var(--text);font-family:var(--mono)}
-  .dv.corr{color:var(--accent);cursor:pointer;text-decoration:underline dotted}
-  .stack{background:var(--bg3);border:1px solid #ef444440;border-radius:var(--radius);
-         padding:8px 10px;font-size:11px;color:var(--err);line-height:1.6;
-         white-space:pre-wrap;word-break:break-all;font-family:var(--mono)}
-  .detail-props{margin-bottom:10px}
-  .prop-tag{display:inline-block;padding:2px 8px;border-radius:12px;
-            background:var(--bg3);border:1px solid var(--border);
-            font-size:11px;color:var(--muted);margin:2px;font-family:var(--mono)}
+/* ── SEARCH BAR ── */
+#searchbar{display:flex;align-items:center;gap:6px;padding:5px 10px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+.srch-box{display:flex;align-items:center;gap:6px;flex:1;background:var(--bg3);border:1px solid var(--border2);border-radius:var(--radius);padding:4px 8px;transition:border-color .12s}
+.srch-box:focus-within{border-color:rgba(99,102,241,.5)}
+.srch-icon{color:var(--muted);flex-shrink:0}
+.srch-icon svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#search-input{background:none;border:none;outline:none;color:var(--text);font-size:11.5px;flex:1;font-family:var(--sans)}
+#search-input::placeholder{color:var(--muted)}
+.srch-tags{display:flex;gap:4px;align-items:center;flex-wrap:nowrap}
+.srch-tag{display:flex;align-items:center;gap:3px;padding:2px 6px;background:rgba(99,102,241,.13);border:1px solid rgba(99,102,241,.25);border-radius:3px;font-size:10px;color:var(--accent2);white-space:nowrap;cursor:default}
+.srch-tag .xt{cursor:pointer;color:var(--text2);font-size:11px;line-height:1;margin-left:2px}
+.srch-tag .xt:hover{color:var(--err)}
+.sb-acts{display:flex;gap:4px;flex-shrink:0}
+.sa{display:flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--border2);border-radius:var(--radius);background:transparent;color:var(--text2);font-size:11px;cursor:pointer;font-family:var(--sans);white-space:nowrap;transition:all .12s}
+#time-filter{display:flex;gap:2px;flex-shrink:0}
+.tf{padding:3px 8px;border:1px solid var(--border);border-radius:var(--radius);background:transparent;color:var(--text2);font-size:11px;cursor:pointer;font-family:var(--sans);white-space:nowrap;transition:all .12s}
+.tf:hover{background:var(--bg3);color:var(--text)}
+.tf.on{background:var(--bg4);color:var(--accent2);border-color:rgba(99,102,241,.4)}
+.sa:hover{background:var(--bg3);color:var(--text)}
+.sa.pause-on{background:rgba(245,158,11,.09);border-color:rgba(245,158,11,.31);color:var(--wrn)}
+.sa.clr:hover{border-color:rgba(239,68,68,.31);color:var(--err)}
+.sa svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 
-  /* ── Empty state ── */
-  #empty-state{display:flex;flex-direction:column;align-items:center;
-               justify-content:center;flex:1;color:var(--muted);gap:8px}
-  #empty-state svg{opacity:.3}
+/* ── LOG LIST HEADER ── */
+#log-header{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px;gap:0;padding:3px 12px;background:var(--bg3);border-bottom:1px solid var(--border);flex-shrink:0}
+.lh{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:600}
+.lh.right{text-align:right}
 
-  /* ── Scrollbar ── */
-  ::-webkit-scrollbar{width:5px;height:5px}
-  ::-webkit-scrollbar-track{background:transparent}
-  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+/* ── LOG LIST ── */
+#log-list{flex:1;overflow-y:auto;font-family:var(--mono)}
+.log-row{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px;gap:0 8px;padding:3px 12px;border-bottom:1px solid rgba(37,45,63,.2);cursor:pointer;align-items:center;min-height:24px;transition:background .08s}
+.log-row:hover{background:var(--bg3)}
+.log-row.selected{background:rgba(99,102,241,.07);border-left:2px solid var(--accent)}
+.log-row.selected .log-time{padding-left:0}
+.log-row.row-new{animation:rowflash .5s ease-out}
+@keyframes rowflash{from{background:rgba(99,102,241,.16)}to{background:transparent}}
+.log-time{color:var(--muted);font-size:10.5px;white-space:nowrap}
+.log-lvl{font-size:10px;font-weight:700;letter-spacing:.2px;text-align:center;padding:1px 3px;border-radius:3px}
+.lvl-INF{color:var(--inf);background:rgba(34,197,94,.08)}
+.lvl-WRN{color:var(--wrn);background:rgba(245,158,11,.08)}
+.lvl-ERR{color:var(--err);background:rgba(239,68,68,.08)}
+.lvl-CRT{color:var(--crt);background:rgba(249,115,22,.08)}
+.lvl-DBG{color:var(--dbg2);background:rgba(74,85,104,.08)}
+.log-msg{font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.log-msg.c-err{color:var(--err2)}
+.log-msg.c-wrn{color:var(--wrn2)}
+.log-msg.c-crt{color:var(--crt2)}
+.log-svc{color:var(--text2);font-size:10px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ── NEW EVENTS BANNER ── */
+#new-banner{display:none;position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:11px;font-weight:600;padding:5px 16px;border-radius:20px;cursor:pointer;z-index:20;white-space:nowrap;box-shadow:0 4px 16px rgba(99,102,241,.33)}
+#new-banner:hover{background:var(--accent2)}
+
+/* ── EMPTY STATE ── */
+#empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;color:var(--muted);gap:8px}
+#empty-state svg{opacity:.25;width:36px;height:36px;stroke:currentColor;fill:none;stroke-width:1.5}
+
+/* ── DETAIL PANEL ── */
+#detail-panel{height:260px;flex-shrink:0;border-top:1px solid var(--border);background:var(--bg2);display:flex;flex-direction:column;overflow:hidden}
+#detail-tabs{display:flex;border-bottom:1px solid var(--border);flex-shrink:0;height:30px}
+.dtab{flex:1;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--text2);cursor:pointer;border-bottom:2px solid transparent;transition:all .12s}
+.dtab:hover{color:var(--text)}
+.dtab.active{color:var(--accent2);border-bottom-color:var(--accent)}
+#detail-body{flex:1;overflow-y:auto;padding:10px 14px}
+.d-empty{color:var(--muted);font-size:11.5px}
+.d-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.d-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:3px;font-size:11px;font-weight:700;font-family:var(--mono)}
+.d-badge.INF{background:rgba(34,197,94,.1);color:var(--inf);border:1px solid rgba(34,197,94,.22)}
+.d-badge.WRN{background:rgba(245,158,11,.1);color:var(--wrn);border:1px solid rgba(245,158,11,.22)}
+.d-badge.ERR{background:rgba(239,68,68,.1);color:var(--err);border:1px solid rgba(239,68,68,.22)}
+.d-badge.CRT{background:rgba(249,115,22,.1);color:var(--crt);border:1px solid rgba(249,115,22,.22)}
+.d-badge.DBG{background:rgba(74,85,104,.1);color:var(--dbg2);border:1px solid rgba(74,85,104,.22)}
+.d-actions{display:flex;gap:4px}
+.d-act{padding:3px 8px;border:1px solid var(--border2);border-radius:var(--radius);background:transparent;color:var(--text2);font-size:10.5px;cursor:pointer;font-family:var(--sans);transition:all .1s}
+.d-act:hover{background:var(--bg3);color:var(--text)}
+.d-msg{font-size:12px;font-family:var(--sans);margin-bottom:10px;line-height:1.5;color:var(--text)}
+.d-grid{display:grid;grid-template-columns:110px 1fr;gap:3px 10px;margin-bottom:10px}
+.d-k{font-size:10.5px;color:var(--text2);align-self:start;padding-top:1px}
+.d-v{font-size:10.5px;color:var(--text);font-family:var(--mono);word-break:break-all;min-width:0}
+.d-v.corr{color:var(--accent2);cursor:pointer;text-decoration:underline dotted}
+.d-v.corr:hover{color:var(--accent3)}
+.d-sect{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:600;margin:8px 0 4px}
+.prop-tbl{display:grid;grid-template-columns:130px 1fr;gap:0;width:100%}
+.prop-row{display:contents}
+.p-key{font-size:10.5px;color:var(--text2);font-family:var(--mono);padding:3px 8px 3px 0;border-bottom:1px solid rgba(37,45,63,.2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.p-val{font-size:10.5px;color:var(--text);font-family:var(--mono);padding:3px 0;border-bottom:1px solid rgba(37,45,63,.2);word-break:break-all;min-width:0}
+.prop-row:last-child .p-key,.prop-row:last-child .p-val{border-bottom:none}
+.stack-box{background:var(--bg3);border:1px solid rgba(239,68,68,.19);border-radius:var(--radius);padding:7px 9px;font-size:10px;font-family:var(--mono);color:var(--err2);overflow-x:auto;white-space:pre;margin-top:4px;line-height:1.6;max-height:100px}
+
+/* ── FOOTER ── */
+#footer{height:22px;background:var(--bg2);border-top:1px solid var(--border);display:flex;align-items:center;padding:0 12px;gap:14px;flex-shrink:0}
+.ft-item{font-size:10px;color:var(--muted)}
+.ft-item b{color:var(--text2);font-weight:500}
+.ft-item.right{margin-left:auto}
+
+/* scrollbar */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:var(--muted)}
 </style>
 </head>
 <body>
 
-<!-- Top bar -->
+<!-- TOP BAR -->
 <div id="topbar">
-  <div id="logo">⚡ <span>Sink</span>Sharp</div>
-  <div class="stat-pill live"><span class="dot"></span><span id="stat-status">Connecting…</span></div>
-  <div class="stat-pill err"><span id="stat-errors">0</span> errors</div>
-  <div class="stat-pill wrn"><span id="stat-warns">0</span> warns</div>
-  <div class="stat-pill"><span id="stat-queue">0</span> queued</div>
-  <div class="stat-pill"><span id="stat-processed">0</span> total</div>
+  <div id="topbar-left">
+    <div id="logo">
+      <img class="logo-img" src="data:image/png;base64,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" alt="SinkSharp"/>
+      <span id="logo-text">Sink<span class="spark">Sharp</span></span>
+    </div>
+    <div class="tb-sep"></div>
+    <div class="tb-pill live"><span class="dot"></span><span id="stat-status">Connecting…</span></div>
+    <div class="tb-pill err-pill" id="pill-err" style="display:none"><span id="stat-errors">0</span> errors</div>
+    <div class="tb-pill warn" id="pill-wrn" style="display:none"><span id="stat-warns">0</span> warns</div>
+    <div class="tb-pill dim"><span id="stat-queue">0</span> queued</div>
+  </div>
+  <div id="topbar-center">
+    <div class="tb-pill dim" id="pill-auth" style="display:none"></div>
+    <div class="tb-pill warn" id="pill-expiry" style="display:none"></div>
+  </div>
   <div id="topbar-right">
-    <div id="stat-uptime" style="color:var(--muted);font-size:11px"></div>
-    <button id="btn-pause" onclick="togglePause()">⏸ Pause</button>
+    <div id="stat-uptime" style="font-size:10px;color:var(--muted)"></div>
+    <button class="tb-btn on" id="btn-autoscroll" onclick="toggleAutoScroll()" title="Auto-scroll">
+      <svg viewBox="0 0 24 24"><polyline points="17 11 12 6 7 11"/><polyline points="17 18 12 13 7 18"/></svg>
+      Scroll
+    </button>
+    <button class="tb-btn" id="btn-pause" onclick="togglePause()" title="Pause stream">
+      <svg id="pause-icon" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+      <svg id="play-icon" viewBox="0 0 24 24" style="display:none"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      <span id="pause-label">Pause</span>
+    </button>
+    <button class="tb-btn" onclick="exportLogs()" title="Export visible logs as JSON" style="color:var(--accent2);border-color:rgba(99,102,241,.35)">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Export
+    </button>
+    <button class="tb-btn" id="btn-token-clear" onclick="clearToken()" style="display:none" title="Clear token">
+      🔑 Token ✕
+    </button>
+    <button class="tb-btn" id="btn-theme" onclick="toggleTheme()" title="Toggle dark/light mode" style="padding:3px 8px;font-size:13px">🌙</button>
   </div>
 </div>
 
-<!-- Layout -->
+<!-- TOKEN BAR -->
+<div id="token-bar">
+  <span id="token-bar-msg">🔒 Enter access token to view logs</span>
+  <input id="token-input" type="password" placeholder="Paste token here…"
+         onkeydown="if(event.key==='Enter'){applyToken(this.value);}"/>
+  <button class="token-apply" onclick="applyToken(document.getElementById('token-input').value)">Apply</button>
+</div>
+
+<!-- STATS BAR -->
+<div id="statsbar">
+  <div class="st">
+    <span class="st-lbl">Errors</span>
+    <span class="st-val c-err" id="st-err">0</span>
+  </div>
+  <div class="st">
+    <span class="st-lbl">Warnings</span>
+    <span class="st-val c-wrn" id="st-wrn">0</span>
+  </div>
+  <div class="st">
+    <span class="st-lbl">Info</span>
+    <span class="st-val c-ok" id="st-inf">0</span>
+  </div>
+  <div class="st">
+    <span class="st-lbl">Processed</span>
+    <span class="st-val c-dim" id="st-proc">0</span>
+  </div>
+  <div class="st">
+    <span class="st-lbl">Queued</span>
+    <span class="st-val c-dim" id="st-q">0</span>
+  </div>
+  <div class="st">
+    <span class="st-lbl">Dropped</span>
+    <span class="st-val c-dim" id="st-drop">0</span>
+  </div>
+  <div class="st">
+    <span class="st-lbl">Buffer</span>
+    <span class="st-val c-acc" id="st-buf">0 / 500</span>
+  </div>
+</div>
+
+<!-- LAYOUT -->
 <div id="layout">
 
-  <!-- Sidebar -->
+  <!-- SIDEBAR -->
   <div id="sidebar">
-    <div class="sb-section">Level</div>
-    <div class="sb-item active" onclick="setLevel(this,'')">All <span class="sb-count" id="cnt-all">0</span></div>
-    <div class="sb-item" onclick="setLevel(this,'INF')">Info <span class="sb-count" id="cnt-inf">0</span></div>
-    <div class="sb-item" onclick="setLevel(this,'WRN')">Warn <span class="sb-count" id="cnt-wrn">0</span></div>
-    <div class="sb-item" onclick="setLevel(this,'ERR')">Error <span class="sb-count err" id="cnt-err">0</span></div>
-    <div class="sb-item" onclick="setLevel(this,'DBG')">Debug <span class="sb-count" id="cnt-dbg">0</span></div>
-    <div class="sb-section" style="margin-top:8px">Services</div>
-    <div id="service-list"></div>
-  </div>
-
-  <!-- Main -->
-  <div id="main">
-
-    <!-- Search bar -->
-    <div id="searchbar">
-      <input id="search-input" placeholder="Search message or service… (Enter to apply)"
-             onkeydown="if(event.key==='Enter') applySearch()"/>
-      <button id="btn-clear" onclick="clearSearch()">Clear</button>
+    <div class="sb-hd" style="padding-top:10px">Level</div>
+    <div class="sb-lf active" onclick="setLevel(this,'')">
+      <div class="sb-lf-l"><div class="lf-pip" style="background:var(--text2)"></div><span class="lf-nm">All</span></div>
+      <span class="lf-ct" id="cnt-all">0</span>
+    </div>
+    <div class="sb-lf" onclick="setLevel(this,'ERR')">
+      <div class="sb-lf-l"><div class="lf-pip" style="background:var(--err)"></div><span class="lf-nm" style="color:var(--err2)">Error</span></div>
+      <span class="lf-ct has-err" id="cnt-err">0</span>
+    </div>
+    <div class="sb-lf" onclick="setLevel(this,'CRT')">
+      <div class="sb-lf-l"><div class="lf-pip" style="background:var(--crt)"></div><span class="lf-nm" style="color:var(--crt2)">Critical</span></div>
+      <span class="lf-ct" id="cnt-crt">0</span>
+    </div>
+    <div class="sb-lf" onclick="setLevel(this,'WRN')">
+      <div class="sb-lf-l"><div class="lf-pip" style="background:var(--wrn)"></div><span class="lf-nm" style="color:var(--wrn2)">Warning</span></div>
+      <span class="lf-ct has-wrn" id="cnt-wrn">0</span>
+    </div>
+    <div class="sb-lf" onclick="setLevel(this,'INF')">
+      <div class="sb-lf-l"><div class="lf-pip" style="background:var(--inf)"></div><span class="lf-nm" style="color:var(--inf2)">Info</span></div>
+      <span class="lf-ct" id="cnt-inf">0</span>
+    </div>
+    <div class="sb-lf" onclick="setLevel(this,'DBG')">
+      <div class="sb-lf-l"><div class="lf-pip" style="background:var(--dbg)"></div><span class="lf-nm" style="color:var(--dbg2)">Debug</span></div>
+      <span class="lf-ct" id="cnt-dbg">0</span>
     </div>
 
-    <!-- Log list -->
+    <div class="sb-sep"></div>
+    <div class="sb-hd">Services</div>
+    <div class="svc-wrap">
+      <div class="svc-row active" onclick="filterBySvc(this,'')">
+        <span class="svc-nm">All services</span>
+        <span class="svc-ct" id="svc-all-ct">0</span>
+      </div>
+      <div id="service-list"></div>
+    </div>
+
+    <div class="sb-foot">
+      <div class="sb-ver" id="sb-ver">v1.0.5-preview</div>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <div id="main">
+
+    <!-- SEARCH BAR -->
+    <div id="searchbar">
+      <div class="srch-box">
+        <div class="srch-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
+        <input id="search-input" placeholder="Search message, service, correlation ID…"
+               oninput="applySearch()"/>
+        <div class="srch-tags" id="srch-tags"></div>
+      </div>
+      <div id="time-filter">
+        <button class="tf on" onclick="setTimeFilter(this,0)">All</button>
+        <button class="tf" onclick="setTimeFilter(this,5)">5m</button>
+        <button class="tf" onclick="setTimeFilter(this,30)">30m</button>
+        <button class="tf" onclick="setTimeFilter(this,60)">1h</button>
+      </div>
+      <div class="sb-acts">
+        <button class="sa" id="btn-pause2" onclick="togglePause()" title="Pause/resume stream">
+          <svg id="pause2-icon" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          <span id="pause2-label">Pause</span>
+        </button>
+        <button class="sa clr" onclick="clearAll()" title="Clear all events">
+          <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6M9 6V4h6v2"/></svg>
+          Clear
+        </button>
+      </div>
+    </div>
+
+    <!-- LOG LIST HEADER -->
+    <div id="log-header">
+      <span class="lh">Time</span>
+      <span class="lh">Lvl</span>
+      <span class="lh">Message</span>
+      <span class="lh right">Service</span>
+    </div>
+
+    <!-- LOG LIST -->
     <div id="log-list">
       <div id="empty-state">
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-        </svg>
+        <svg viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
         <span>Waiting for log events…</span>
       </div>
     </div>
 
-    <!-- Detail pane -->
-    <div id="detail">
-      <div id="detail-empty">Select a log entry to inspect</div>
+    <!-- NEW EVENTS BANNER -->
+    <div id="new-banner" onclick="resumeAndScroll()">▼ <span id="new-count">0</span> new events — click to resume</div>
+
+    <!-- DETAIL PANEL -->
+    <div id="detail-panel">
+      <div id="detail-tabs">
+        <div class="dtab active" onclick="switchTab(this,'tab-details')">Details</div>
+        <div class="dtab" onclick="switchTab(this,'tab-props')">Properties</div>
+        <div class="dtab" onclick="switchTab(this,'tab-stack')">Stack trace</div>
+      </div>
+      <div id="detail-body">
+        <div class="d-empty" id="detail-empty">Select a log entry to inspect</div>
+        <div id="tab-details" style="display:none"></div>
+        <div id="tab-props" style="display:none"></div>
+        <div id="tab-stack" style="display:none"></div>
+      </div>
     </div>
 
   </div>
 </div>
 
+<!-- FOOTER -->
+<div id="footer">
+  <span class="ft-item">Buffer: <b id="ft-buf">0 / 500</b></span>
+  <span class="ft-item">Showing: <b id="ft-show">0</b></span>
+  <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
+  <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
+  <span class="ft-item right">SinkSharp v1.0.3 · Dashboard v1.0.6-preview</span>
+</div>
+
 <script>
-// ── State ───────────────────────────────────────────────────────────────────
-let allEvents   = [];      // full buffer (max 2000)
-let filtered    = [];      // currently displayed
-let paused      = false;
-let pendingFlush = [];     // events received while paused
-let activeLevel = '';
-let activeSearch = '';
-let activeCorr  = '';
-let selectedId  = null;
-let services    = new Map(); // service → count
+// ══════════════════════════════════════════════════════════════════════
+// AUTH MODE — injected by server at serve time
+const AUTH_MODE = '__AUTH_MODE__';
+const TOKEN_KEY = 'sinksharp_access_token';
 
-const MAX_DISPLAY = 500;
+function getToken() {
+    if (AUTH_MODE === 'none') return '';
+    const urlToken = new URLSearchParams(window.location.search).get('token');
+    if (urlToken) {
+        sessionStorage.setItem(TOKEN_KEY, urlToken);
+        window.history.replaceState({}, '', window.location.pathname);
+        return urlToken;
+    }
+    return sessionStorage.getItem(TOKEN_KEY) || '';
+}
 
-// ── SignalR ─────────────────────────────────────────────────────────────────
-// Derive hub and stats URLs from the current page URL.
-// This works correctly with UsePathBase(), reverse proxies, and
-// any path prefix — no server-side injection needed.
-const dashPath = window.location.pathname.replace(/\/+$/, '');
-const hubUrl   = dashPath + '/hub';
-const statsUrl = dashPath + '/stats';
+function clearToken() {
+    sessionStorage.removeItem(TOKEN_KEY);
+    window.location.reload();
+}
 
-const conn = new signalR.HubConnectionBuilder()
-    .withUrl(hubUrl)
-    .withAutomaticReconnect()
-    .build();
+function applyToken(val) {
+    if (!val || !val.trim()) return;
+    sessionStorage.setItem(TOKEN_KEY, val.trim());
+    window.location.reload();
+}
+
+function getJwtExpiry(jwt) {
+    try {
+        const payload = JSON.parse(atob(jwt.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+        return payload.exp ? payload.exp * 1000 : null;
+    } catch { return null; }
+}
+
+function isTokenExpired(token) {
+    if (AUTH_MODE !== 'bearer') return false;
+    const exp = getJwtExpiry(token);
+    return exp ? Date.now() > exp : false;
+}
+
+function scheduleExpiryWarning(token) {
+    if (AUTH_MODE !== 'bearer') return;
+    const exp = getJwtExpiry(token);
+    if (!exp) return;
+    const remaining = exp - Date.now();
+    if (remaining <= 0) return;
+    const pill = document.getElementById('pill-expiry');
+    const mins = Math.round(remaining / 60000);
+    if (pill && remaining < 3600000) {
+        pill.style.display = 'flex';
+        pill.textContent = `⚠️ token expires ${mins}m`;
+    }
+    if (remaining > 60000)
+        setTimeout(() => showTokenBar('⚠️ Token expires in 60s — paste a new one to stay connected'), remaining - 60000);
+    setTimeout(() => { sessionStorage.removeItem(TOKEN_KEY); showTokenBar('🔒 Session expired — paste a new token to continue'); }, remaining);
+}
+
+function showTokenBar(message) {
+    const bar = document.getElementById('token-bar');
+    const msg = document.getElementById('token-bar-msg');
+    const clr = document.getElementById('btn-token-clear');
+    if (bar) bar.style.display = 'flex';
+    if (msg && message) msg.textContent = message;
+    if (clr) clr.style.display = 'none';
+}
+
+function renderTokenUI() {
+    if (AUTH_MODE === 'none') return;
+    const token  = getToken();
+    const pill   = document.getElementById('pill-auth');
+    if (pill) { pill.style.display = 'flex'; pill.textContent = `🔑 auth: ${AUTH_MODE}`; }
+    const bar    = document.getElementById('token-bar');
+    const clrBtn = document.getElementById('btn-token-clear');
+    const msg    = document.getElementById('token-bar-msg');
+    if (!token) {
+        if (bar) bar.style.display = 'flex';
+        if (msg) msg.textContent = AUTH_MODE === 'bearer'
+            ? '🔒 Paste your JWT Bearer token to view logs'
+            : '🔒 Enter access token to view logs';
+        if (clrBtn) clrBtn.style.display = 'none';
+    } else if (isTokenExpired(token)) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        if (bar) bar.style.display = 'flex';
+        if (msg) msg.textContent = '🔒 Token expired — paste a new one';
+        if (clrBtn) clrBtn.style.display = 'none';
+    } else {
+        if (bar) bar.style.display = 'none';
+        if (clrBtn) clrBtn.style.display = 'inline-block';
+        scheduleExpiryWarning(token);
+    }
+}
+
+function buildConnection() {
+    const token = getToken();
+    const base  = window.location.pathname.replace(/\/$/, '');
+    const hubUrl = base + '/hub';
+    if (!token || AUTH_MODE === 'none') {
+        return new signalR.HubConnectionBuilder()
+            .withUrl(hubUrl).withAutomaticReconnect().build();
+    }
+    if (AUTH_MODE === 'bearer') {
+        return new signalR.HubConnectionBuilder()
+            .withUrl(hubUrl, { accessTokenFactory: () => token })
+            .withAutomaticReconnect().build();
+    }
+    return new signalR.HubConnectionBuilder()
+        .withUrl(hubUrl + '?access_token=' + encodeURIComponent(token))
+        .withAutomaticReconnect().build();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════════════════════════════════
+let allEvents    = [];
+let filtered     = [];
+let paused       = false;
+let autoScroll   = true;
+let pendingFlush = [];
+let selectedId   = null;
+let activeLevel  = '';
+let activeSvc    = '';
+let corrFilter   = '';
+let searchTerm   = '';
+let pendingCount = 0;
+let activeDetailTab = 'tab-details';
+
+const statsUrl = window.location.pathname.replace(/\/$/, '') + '/stats';
+
+// ══════════════════════════════════════════════════════════════════════
+// CONNECTION
+// ══════════════════════════════════════════════════════════════════════
+let conn = buildConnection();
 
 conn.on('log', e => {
-    if (paused) { pendingFlush.push(e); return; }
+    if (paused) {
+        pendingFlush.push(e);
+        pendingCount++;
+        document.getElementById('new-banner').style.display = 'flex';
+        document.getElementById('new-count').textContent = pendingCount;
+        syncPauseBtn();
+        return;
+    }
     addEvent(e);
-    if (matchesFilter(e)) prependRow(e, true);
+    if (matchesFilter(e)) {
+        prependRow(e, true);
+        if (autoScroll) scrollToTop();
+    }
 });
 
-// History replayed as individual 'log' events on connect
-
-conn.onreconnecting(() => setStatus('Reconnecting…', false));
-conn.onreconnected(() => setStatus('Live', true));
-conn.onclose(() => setStatus('Disconnected', false));
+conn.onreconnecting(() => setStatus('Reconnecting…', 'var(--wrn)'));
+conn.onreconnected(() => setStatus('Live', 'var(--inf)'));
+conn.onclose(err => {
+    setStatus('Disconnected', 'var(--err)');
+    if (err && (err.message?.includes('401') || err.message?.includes('Unauthorized'))) {
+        sessionStorage.removeItem(TOKEN_KEY);
+        showTokenBar('🔒 Session expired — paste a new token to continue');
+    }
+});
 
 conn.start()
-    .then(() => setStatus('Live', true))
-    .catch(() => setStatus('Disconnected', false));
+    .then(() => setStatus('Live', 'var(--inf)'))
+    .catch(() => setStatus('Failed to connect', 'var(--err)'));
 
-// ── Stats polling ────────────────────────────────────────────────────────────
-setInterval(async () => {
-    try {
-        const r = await fetch(statsUrl);
-        const s = await r.json();
-        document.getElementById('stat-errors').textContent    = fmt(s.errorCount);
-        document.getElementById('stat-warns').textContent     = fmt(s.warnCount);
-        document.getElementById('stat-queue').textContent     = fmt(s.pendingInQueue);
-        document.getElementById('stat-processed').textContent = fmt(s.totalProcessed);
-        document.getElementById('stat-uptime').textContent    = fmtUptime(s.uptimeSeconds);
-
-        // Sidebar counters
-        document.getElementById('cnt-err').textContent = fmt(s.errorCount);
-        document.getElementById('cnt-wrn').textContent = fmt(s.warnCount);
-    } catch {}
-}, 1500);
-
-// ── Rendering ────────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════
+// EVENT HANDLING
+// ══════════════════════════════════════════════════════════════════════
 function addEvent(e) {
+    if (!e.id) e.id = Math.random().toString(36).slice(2);
     allEvents.unshift(e);
     if (allEvents.length > 2000) allEvents.pop();
-
-    // Service tracking
-    const count = (services.get(e.categoryShort) || 0) + 1;
-    services.set(e.categoryShort, count);
+    updateCounts();
     rebuildServiceList();
+    updateFooter();
+}
 
-    // Level counters
-    const key = `cnt-${e.levelShort.toLowerCase()}`;
-    const el = document.getElementById(key);
-    if (el) el.textContent = parseInt(el.textContent || '0') + 1;
-    const allEl = document.getElementById('cnt-all');
-    if (allEl) allEl.textContent = allEvents.length;
+function updateCounts() {
+    const visible = filtered.length || allEvents.length;
+    document.getElementById('cnt-all').textContent = allEvents.length;
+    document.getElementById('cnt-err').textContent = allEvents.filter(e => e.levelShort === 'ERR').length;
+    document.getElementById('cnt-crt').textContent = allEvents.filter(e => e.levelShort === 'CRT').length;
+    document.getElementById('cnt-wrn').textContent = allEvents.filter(e => e.levelShort === 'WRN').length;
+    document.getElementById('cnt-inf').textContent = allEvents.filter(e => e.levelShort === 'INF').length;
+    document.getElementById('cnt-dbg').textContent = allEvents.filter(e => e.levelShort === 'DBG').length;
+    document.getElementById('svc-all-ct').textContent = allEvents.length;
+    const errCt = allEvents.filter(e => e.levelShort === 'ERR' || e.levelShort === 'CRT').length;
+    const wrnCt = allEvents.filter(e => e.levelShort === 'WRN').length;
+    const pe = document.getElementById('pill-err');
+    const pw = document.getElementById('pill-wrn');
+    if (pe) { pe.style.display = errCt ? 'flex' : 'none'; document.getElementById('stat-errors').textContent = errCt; }
+    if (pw) { pw.style.display = wrnCt ? 'flex' : 'none'; document.getElementById('stat-warns').textContent = wrnCt; }
+    // Keep stats bar in sync with live buffer counts
+    document.getElementById('st-err').textContent = errCt;
+    document.getElementById('st-wrn').textContent = wrnCt;
+    document.getElementById('st-inf').textContent = allEvents.filter(e => e.levelShort === 'INF').length;
 }
 
 function matchesFilter(e) {
-    if (activeLevel && e.levelShort !== activeLevel) return false;
-    if (activeCorr  && e.correlationId !== activeCorr) return false;
-    if (activeSearch) {
-        const t = activeSearch.toLowerCase();
-        if (!e.message.toLowerCase().includes(t) &&
-            !e.categoryShort.toLowerCase().includes(t)) return false;
+    if (activeLevel) {
+        if (activeLevel === 'ERR' && e.levelShort !== 'ERR' && e.levelShort !== 'CRT') return false;
+        else if (activeLevel !== 'ERR' && e.levelShort !== activeLevel) return false;
+    }
+    if (activeSvc) { const svc = (e.category||'').split('.').pop(); if (svc !== activeSvc) return false; }
+    if (corrFilter && e.correlationId !== corrFilter) return false;
+    if (timeFilterMins > 0) {
+        const cutoff = Date.now() - timeFilterMins * 60 * 1000;
+        const ts = new Date(e.timestamp).getTime();
+        if (ts < cutoff) return false;
+    }
+    if (searchTerm) {
+        const q = searchTerm.toLowerCase();
+        const msg = (e.message || e.renderedMessage || e.messageTemplate || '').toLowerCase();
+        const cat = (e.category || '').toLowerCase();
+        if (!msg.includes(q) && !cat.includes(q) && !(e.correlationId||'').toLowerCase().includes(q)) return false;
     }
     return true;
 }
 
-function renderAll() {
-    const list = document.getElementById('log-list');
-    filtered = allEvents.filter(matchesFilter).slice(0, MAX_DISPLAY);
+const EMPTY_HTML = `<div id="empty-state" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;color:var(--muted);gap:8px"><svg style="width:36px;height:36px;stroke:currentColor;fill:none;stroke-width:1.5;opacity:.25" viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg><span>Waiting for log events…</span></div>`;
 
-    if (filtered.length === 0) {
-        list.innerHTML = `<div id="empty-state" style="display:flex;flex-direction:column;
-            align-items:center;justify-content:center;height:200px;color:var(--muted);gap:8px">
-            <span>No matching events</span></div>`;
+function renderAll() {
+    filtered = allEvents.filter(matchesFilter);
+    const list = document.getElementById('log-list');
+    if (!filtered.length) {
+        list.innerHTML = EMPTY_HTML;
+        updateFooter();
         return;
     }
-
-    list.innerHTML = filtered.map(rowHtml).join('');
+    list.innerHTML = filtered.map(e => rowHtml(e, false)).join('');
+    list.querySelectorAll('.log-row').forEach(r =>
+        r.addEventListener('click', () => selectRow(r.dataset.id)));
+    updateFooter();
 }
 
 function prependRow(e, animate) {
+    const es = document.getElementById('empty-state');
+    if (es) es.remove();
+    filtered.unshift(e);
+    if (filtered.length > 2000) filtered.pop();
     const list = document.getElementById('log-list');
-    const empty = document.getElementById('empty-state');
-    if (empty) empty.remove();
-
-    const div = document.createElement('div');
+    const div  = document.createElement('div');
     div.innerHTML = rowHtml(e, animate);
-    list.insertAdjacentHTML('afterbegin', rowHtml(e, animate));
+    const row = div.firstElementChild;
+    row.addEventListener('click', () => selectRow(row.dataset.id));
+    list.insertBefore(row, list.firstChild);
+    while (list.children.length > 2001) list.removeChild(list.lastChild);
+    updateFooter();
+}
 
-    // Trim to MAX_DISPLAY
-    const rows = list.querySelectorAll('.log-row');
-    if (rows.length > MAX_DISPLAY) rows[rows.length - 1].remove();
+function scrollToTop() {
+    document.getElementById('log-list').scrollTop = 0;
 }
 
 function rowHtml(e, animate) {
-    const lvlClass = `lvl-${e.levelShort}`;
-    const msgClass = e.levelShort === 'ERR' || e.levelShort === 'CRT' ? 'err'
-                   : e.levelShort === 'WRN' ? 'wrn' : '';
+    const lvlClass = `lvl-${e.levelShort || 'INF'}`;
+    const msgClass = e.levelShort === 'ERR' || e.levelShort === 'CRT' ? 'c-err'
+                   : e.levelShort === 'WRN' ? 'c-wrn'
+                   : e.levelShort === 'CRT' ? 'c-crt' : '';
     const time = new Date(e.timestamp).toLocaleTimeString('en-GB',
         {hour:'2-digit',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3});
-    const sel  = e.id === selectedId ? 'selected' : '';
-    const anim = animate ? 'new-row' : '';
-    return `<div class="log-row ${sel} ${anim}" onclick="selectRow('${e.id}')" data-id="${e.id}">
-      <span class="log-time">${time}</span>
-      <span class="log-level ${lvlClass}">${e.levelShort}</span>
-      <span class="log-svc">${esc(e.categoryShort)}</span>
-      <span class="log-msg ${msgClass}">${esc(e.message)}</span>
+    const sel  = e.id === selectedId ? ' selected' : '';
+    const anim = animate ? ' row-new' : '';
+    const svc  = (e.category || '').split('.').pop() || '';
+    return `<div class="log-row${sel}${anim}" data-id="${e.id}">
+      <span class="log-time">${esc(time)}</span>
+      <span class="log-lvl ${lvlClass}">${esc(e.levelShort||'INF')}</span>
+      <span class="log-msg ${msgClass}">${esc(e.message || e.renderedMessage || e.messageTemplate || '')}</span>
+      <span class="log-svc" title="${esc(e.category||'')}">${esc(svc)}</span>
     </div>`;
 }
 
-// ── Detail pane ──────────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════
+// DETAIL PANEL
+// ══════════════════════════════════════════════════════════════════════
 function selectRow(id) {
     selectedId = id;
     document.querySelectorAll('.log-row').forEach(r =>
@@ -356,123 +710,344 @@ function selectRow(id) {
     const e = allEvents.find(x => x.id === id);
     if (!e) return;
 
-    const corrHtml = e.correlationId
-        ? `<span class="dv corr" onclick="filterByCorr('${e.correlationId}')"
-             title="Click to filter by this correlation ID">${esc(e.correlationId)}</span>`
-        : '<span class="dv">—</span>';
+    document.getElementById('detail-empty').style.display = 'none';
+    document.getElementById('tab-details').style.display  = activeDetailTab === 'tab-details' ? '' : 'none';
+    document.getElementById('tab-props').style.display    = activeDetailTab === 'tab-props'   ? '' : 'none';
+    document.getElementById('tab-stack').style.display    = activeDetailTab === 'tab-stack'   ? '' : 'none';
 
-    const time = new Date(e.timestamp).toISOString().replace('T',' ').replace('Z',' UTC');
+    const time  = new Date(e.timestamp).toISOString().replace('T',' ').slice(0,-1) + ' UTC';
+    const svc   = (e.category || '').split('.').pop() || e.category || '—';
+    const corr  = e.correlationId
+        ? `<span class="d-v corr" onclick="filterByCorr('${esc(e.correlationId)}')" title="Click to filter by this correlation ID">${esc(e.correlationId)}</span>`
+        : '<span class="d-v">—</span>';
 
-    const propsHtml = Object.entries(e.properties || {})
-        .filter(([k]) => !['CorrelationId','Environment','MachineName','AppName'].includes(k))
-        .map(([k,v]) => `<span class="prop-tag">${esc(k)}: ${esc(v)}</span>`)
-        .join('') || '<span style="color:var(--muted);font-size:11px">None</span>';
+    // ── Details tab ──
+    document.getElementById('tab-details').innerHTML = `
+    <div class="d-hdr">
+      <span class="d-badge ${e.levelShort||'INF'}">${esc(e.levelShort||'INF')}</span>
+      <div class="d-actions">
+        <button class="d-act" onclick="copyEvent()">Copy JSON</button>
+      </div>
+    </div>
+    <div class="d-msg">${esc(e.message || e.renderedMessage || e.messageTemplate || '')}</div>
+    <div class="d-grid">
+      <span class="d-k">Timestamp</span><span class="d-v">${esc(time)}</span>
+      <span class="d-k">Service</span><span class="d-v">${esc(svc)}</span>
+      <span class="d-k">Category</span><span class="d-v" style="font-size:10px">${esc(e.category||'—')}</span>
+      <span class="d-k">Correlation ID</span>${corr}
+      <span class="d-k">Event ID</span><span class="d-v">#${esc(e.id||'—')}</span>
+    </div>`;
 
-    document.getElementById('detail').innerHTML = `
-        <div class="detail-grid">
-          <span class="dk">Timestamp</span><span class="dv">${time}</span>
-          <span class="dk">Level</span><span class="dv">${e.level}</span>
-          <span class="dk">Service</span><span class="dv">${esc(e.category)}</span>
-          <span class="dk">Correlation ID</span>${corrHtml}
-          <span class="dk">Environment</span><span class="dv">${esc(e.environment||'—')}</span>
-          <span class="dk">Message</span><span class="dv">${esc(e.message)}</span>
-        </div>
-        <div class="detail-props">${propsHtml}</div>
-        ${e.exception ? `<div class="stack">${esc(e.exception)}</div>` : ''}
-    `;
+    // ── Properties tab ──
+    const props = e.properties || {};
+    const propKeys = Object.keys(props);
+    const rows = propKeys.length
+        ? propKeys.map(k => {
+            const v = props[k];
+            let disp;
+            if (v === null || v === undefined) disp = '—';
+            else if (typeof v === 'object') {
+                // Unwrap structured logging objects like { Value: "GET", $type: "Scalar" }
+                // Handle common structured logging object shapes:
+                // {"Value":"GET"} → "GET"  (Serilog scalar)
+                // {"method":"GET"} → "GET"  (single-key object)
+                // {"$type":"...","Value":"X"} → "X"
+                if (v.Value !== undefined)       disp = String(v.Value);
+                else if (v.value !== undefined)  disp = String(v.value);
+                else {
+                    // Remove $type then check if one meaningful key remains
+                    const keys = Object.keys(v).filter(k => !k.startsWith('$'));
+                    if (keys.length === 1)       disp = String(v[keys[0]]);
+                    else                          disp = JSON.stringify(v);
+                }
+            } else { disp = String(v); }
+            return `<div class="prop-row"><span class="p-key" title="${esc(k)}">${esc(k)}</span><span class="p-val">${esc(disp)}</span></div>`;
+          });
+        const propsHtml = rows.length
+            ? '<div class="prop-tbl">' + rows.join('') + '</div>'
+            : '<span class="d-empty">No properties on this event</span>';
+        document.getElementById('tab-props').innerHTML = propsHtml;
+        return; // early return — we set innerHTML above
+
+    // ── Stack trace tab ──
+    document.getElementById('tab-stack').innerHTML = e.exception
+        ? `<div class="stack-box">${esc(e.exception)}</div>`
+        : '<span class="d-empty">No exception on this event</span>';
 }
 
-// ── Filters ──────────────────────────────────────────────────────────────────
+function switchTab(el, tabId) {
+    document.querySelectorAll('.dtab').forEach(t => t.classList.remove('active'));
+    el.classList.add('active');
+    activeDetailTab = tabId;
+    ['tab-details','tab-props','tab-stack'].forEach(t => {
+        document.getElementById(t).style.display = t === tabId ? '' : 'none';
+    });
+    document.getElementById('detail-empty').style.display = selectedId ? 'none' : '';
+}
+
+function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+}
+
+function copyEvent() {
+    const e = allEvents.find(x => x.id === selectedId);
+    if (!e) return;
+    const text = JSON.stringify(e, null, 2);
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+    } else { fallbackCopy(text); }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// FILTERS
+// ══════════════════════════════════════════════════════════════════════
 function setLevel(el, level) {
     activeLevel = level;
-    document.querySelectorAll('.sb-item').forEach(e => e.classList.remove('active'));
+    document.querySelectorAll('.sb-lf').forEach(i => i.classList.remove('active'));
     el.classList.add('active');
-    applyFilters();
+    renderAll();
+    updateSearchTags();
 }
 
 function applySearch() {
-    activeSearch = document.getElementById('search-input').value.trim();
-    applyFilters();
+    searchTerm = document.getElementById('search-input').value.trim();
+    renderAll();
+    updateSearchTags();
 }
 
-function clearSearch() {
-    activeSearch = '';
-    activeCorr   = '';
+function filterByCorr(corrId) {
+    corrFilter = corrId;
+    renderAll();
+    updateSearchTags();
+    updateFooter();
+}
+
+function filterBySvc(el, svc) {
+    activeSvc = svc;
+    // Remove active from all svc rows (static + dynamic)
+    document.querySelectorAll('.svc-row').forEach(r => r.classList.remove('active'));
+    if (el) el.classList.add('active');
+    renderAll();
+    rebuildServiceList(); // re-render dynamic list with updated active state
+    updateFooter();
+}
+
+function updateSearchTags() {
+    const tags = document.getElementById('srch-tags');
+    let html = '';
+    if (corrFilter) html += `<div class="srch-tag">corr: ${esc(corrFilter.slice(0,8))} <span class="xt" onclick="corrFilter='';renderAll();updateSearchTags();updateFooter()">✕</span></div>`;
+    tags.innerHTML = html;
+}
+
+function updateFooter() {
+    document.getElementById('ft-buf').textContent  = allEvents.length + ' / 500';
+    document.getElementById('ft-show').textContent = filtered.length || allEvents.length;
+    const fc = document.getElementById('ft-corr');
+    const fs = document.getElementById('ft-svc');
+    fc.style.display = corrFilter ? '' : 'none';
+    if (corrFilter) document.getElementById('ft-corr-val').textContent = corrFilter.slice(0,12);
+    fs.style.display = activeSvc ? '' : 'none';
+    if (activeSvc) document.getElementById('ft-svc-val').textContent = activeSvc;
+}
+
+function rebuildServiceList() {
+    const counts = {};
+    allEvents.forEach(e => {
+        const svc = (e.category || 'Unknown').split('.').pop();
+        counts[svc] = (counts[svc] || 0) + 1;
+    });
+    const list = document.getElementById('service-list');
+    list.innerHTML = Object.entries(counts)
+        .sort((a,b) => b[1] - a[1])
+        .map(([svc, ct]) => `<div class="svc-row${activeSvc===svc?' active':''}" onclick="filterBySvc(this,'${esc(svc)}')">
+          <span class="svc-nm">${esc(svc)}</span>
+          <span class="svc-ct">${ct}</span>
+        </div>`).join('');
+}
+
+function clearAll() {
+    allEvents = []; filtered = [];
+    document.getElementById('log-list').innerHTML = EMPTY_HTML;
+    selectedId = null;
+    corrFilter = ''; searchTerm = ''; activeLevel = ''; activeSvc = '';
     document.getElementById('search-input').value = '';
-    applyFilters();
+    document.getElementById('srch-tags').innerHTML = '';
+    document.querySelectorAll('.sb-lf').forEach((el,i) => el.classList.toggle('active', i===0));
+    document.querySelectorAll('.svc-row').forEach(el => el.classList.remove('active'));
+    const allSvcRow = document.querySelector('.svc-row');
+    if (allSvcRow) allSvcRow.classList.add('active');
+    updateCounts(); rebuildServiceList(); updateFooter();
 }
 
-function filterByCorr(id) {
-    activeCorr = id;
-    document.getElementById('search-input').value = `corr:${id}`;
-    applyFilters();
-}
-
-function applyFilters() {
-    if (conn.state === signalR.HubConnectionState.Connected) {
-        conn.invoke('Filter', activeLevel || null, activeSearch || null, activeCorr || null)
-            .catch(() => renderAll());
-    } else {
-        renderAll();
-    }
-}
-
-// ── Pause / Resume ───────────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════════
+// PAUSE / AUTOSCROLL / EXPORT
+// ══════════════════════════════════════════════════════════════════════
 function togglePause() {
     paused = !paused;
-    const btn = document.getElementById('btn-pause');
-    if (paused) {
-        btn.textContent = '▶ Resume';
-        btn.style.borderColor = 'var(--wrn)';
-        btn.style.color = 'var(--wrn)';
-    } else {
-        btn.textContent = '⏸ Pause';
-        btn.style.borderColor = '';
-        btn.style.color = '';
-        // Flush buffered events
-        pendingFlush.forEach(e => { addEvent(e); if (matchesFilter(e)) prependRow(e, false); });
-        pendingFlush = [];
+    syncPauseBtn();
+    if (!paused) {
+        pendingFlush.forEach(e => {
+            addEvent(e);
+            if (matchesFilter(e)) prependRow(e, false);
+        });
+        pendingFlush = []; pendingCount = 0;
+        document.getElementById('new-banner').style.display = 'none';
+        if (autoScroll) scrollToTop();
     }
 }
 
-// ── Service sidebar ───────────────────────────────────────────────────────────
-function rebuildServiceList() {
-    const el = document.getElementById('service-list');
-    const sorted = [...services.entries()].sort((a,b) => b[1] - a[1]).slice(0,10);
-    el.innerHTML = sorted.map(([svc, cnt]) =>
-        `<div class="sb-item" onclick="filterBySvc('${svc}')">${esc(svc)}
-         <span class="sb-count">${cnt}</span></div>`
-    ).join('');
+function syncPauseBtn() {
+    const pi = document.getElementById('pause-icon');
+    const ri = document.getElementById('play-icon');
+    const pl = document.getElementById('pause-label');
+    const b1 = document.getElementById('btn-pause');
+    const b2 = document.getElementById('btn-pause2');
+    const l2 = document.getElementById('pause2-label');
+    const pi2 = document.getElementById('pause2-icon');
+    if (paused) {
+        if (pi) pi.style.display = 'none';
+        if (ri) ri.style.display = '';
+        if (pl) pl.textContent = `Resume ${pendingCount ? '('+pendingCount+')' : ''}`;
+        if (b1) b1.classList.add('pause-on');
+        if (b2) b2.classList.add('pause-on');
+        if (l2) l2.textContent = `Resume ${pendingCount ? '('+pendingCount+')' : ''}`;
+        if (pi2) pi2.innerHTML = '<polygon points="5 3 19 12 5 21 5 3"/>';
+    } else {
+        if (pi) pi.style.display = '';
+        if (ri) ri.style.display = 'none';
+        if (pl) pl.textContent = 'Pause';
+        if (b1) b1.classList.remove('pause-on');
+        if (b2) b2.classList.remove('pause-on');
+        if (l2) l2.textContent = 'Pause';
+        if (pi2) pi2.innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+    }
 }
 
-function filterBySvc(svc) {
-    document.getElementById('search-input').value = svc;
-    activeSearch = svc;
-    applyFilters();
+function resumeAndScroll() {
+    if (paused) togglePause();
+    document.getElementById('new-banner').style.display = 'none';
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-function setStatus(text, live) {
+function toggleAutoScroll() {
+    autoScroll = !autoScroll;
+    const btn = document.getElementById('btn-autoscroll');
+    if (btn) btn.classList.toggle('on', autoScroll);
+}
+
+function exportLogs() {
+    const data = (filtered.length ? filtered : allEvents);
+    const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+    const a    = document.createElement('a');
+    const url  = URL.createObjectURL(blob);
+    a.href     = url;
+    a.download = `sinksharp-logs-${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// STATS POLLING
+// ══════════════════════════════════════════════════════════════════════
+async function pollStats() {
+    try {
+        const token = getToken();
+        let headers = {};
+        if (token && AUTH_MODE === 'bearer') headers = { 'Authorization': 'Bearer ' + token };
+        else if (token && AUTH_MODE === 'token') headers = { 'X-SinkSharp-Token': token };
+        const r = await fetch(statsUrl, { headers });
+        if (r.status === 401) {
+            sessionStorage.removeItem(TOKEN_KEY);
+            showTokenBar('🔒 Session expired — paste a new token to continue');
+            return;
+        }
+        if (!r.ok) return;
+        const d = await r.json();
+        document.getElementById('stat-queue').textContent  = d.pendingInQueue  ?? 0;
+        // Use live buffer counts (from sidebar) for accuracy
+        // Server errorCount/warnCount/infoCount reflect current buffer after LogBuffer fix
+        document.getElementById('st-err').textContent = d.errorCount ?? 0;
+        document.getElementById('st-wrn').textContent = d.warnCount  ?? 0;
+        document.getElementById('st-inf').textContent = d.infoCount  ?? 0;
+        document.getElementById('st-proc').textContent     = (d.totalProcessed ?? 0).toLocaleString();
+        document.getElementById('st-q').textContent        = d.pendingInQueue  ?? 0;
+        document.getElementById('st-drop').textContent     = d.totalDropped    ?? 0;
+        document.getElementById('st-buf').textContent      = allEvents.length + ' / 500';
+        document.getElementById('ft-buf').textContent      = allEvents.length + ' / 500';
+        const up = d.uptimeSeconds || 0;
+        document.getElementById('stat-uptime').textContent = fmtUptime(up);
+    } catch {}
+}
+
+setInterval(pollStats, 2000);
+pollStats();
+
+// ══════════════════════════════════════════════════════════════════════
+// HELPERS
+// ══════════════════════════════════════════════════════════════════════
+function setStatus(msg, color) {
     const el = document.getElementById('stat-status');
-    el.textContent = text;
-    el.parentElement.style.color = live ? 'var(--inf)' : 'var(--err)';
+    if (el) { el.textContent = msg; el.style.color = color; }
+    const dot = document.querySelector('.tb-pill.live .dot');
+    if (dot) dot.style.background = color;
 }
 
 function esc(s) {
-    if (!s) return '';
-    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
 function fmt(n) {
-    if (n >= 1_000_000) return (n/1_000_000).toFixed(1)+'M';
-    if (n >= 1_000)     return (n/1_000).toFixed(1)+'k';
-    return String(n);
+    return n >= 1000 ? (n/1000).toFixed(1)+'k' : String(n);
 }
 
 function fmtUptime(s) {
-    const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), sec = s%60;
-    return `${h}h ${m}m ${sec}s`;
+    if (s < 60) return s + 's';
+    if (s < 3600) return Math.floor(s/60) + 'm ' + (s%60) + 's';
+    return Math.floor(s/3600) + 'h ' + Math.floor((s%3600)/60) + 'm';
 }
+
+// ══════════════════════════════════════════════════════════════════════
+// TIME FILTER + THEME
+// ══════════════════════════════════════════════════════════════════════
+let timeFilterMins = 0;
+
+function setTimeFilter(el, mins) {
+    timeFilterMins = mins;
+    document.querySelectorAll('.tf').forEach(t => t.classList.remove('on'));
+    if (el) el.classList.add('on');
+    renderAll();
+    updateFooter();
+}
+
+let isDark = true;
+
+function toggleTheme() {
+    isDark = !isDark;
+    document.documentElement.setAttribute('data-theme', isDark ? '' : 'light');
+    const btn = document.getElementById('btn-theme');
+    if (btn) btn.textContent = isDark ? '🌙' : '☀️';
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════════════════════════════════
+renderTokenUI();
+document.getElementById('log-list').addEventListener('scroll', function() {
+    if (this.scrollTop === 0) {
+        autoScroll = true;
+        const btn = document.getElementById('btn-autoscroll');
+        if (btn) btn.classList.add('on');
+    } else if (autoScroll && this.scrollTop > 60) {
+        autoScroll = false;
+        const btn = document.getElementById('btn-autoscroll');
+        if (btn) btn.classList.remove('on');
+    }
+});
 </script>
 </body>
 </html>

@@ -92,7 +92,7 @@ public sealed class PiiMaskingEnricher : IEnricher
             RegexOptions.Compiled), "****-****-****-****"),
         (new Regex(@"\b\d{3}-\d{2}-\d{4}\b",
             RegexOptions.Compiled), "***-**-****"),
-        (new Regex(@"\b(\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b",
+        (new Regex(@"(?<!\d)(\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}(?!\d)",
             RegexOptions.Compiled), "***-***-****"),
     ];
     /// <summary>
