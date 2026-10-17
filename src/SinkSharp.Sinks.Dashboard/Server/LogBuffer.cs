@@ -38,18 +38,26 @@ public sealed class LogBuffer
     public void Add(DashboardLogEvent ev)
     {
         _events.Enqueue(ev);
-        while (_events.Count > _capacity)
-            _events.TryDequeue(out _);
+        IncrementCounter(ev.Level, +1);
 
-        switch (ev.Level)
+        // When buffer is full, evict oldest and decrement its counter
+        // so ErrorCount/WarnCount/InfoCount always reflect the CURRENT buffer,
+        // not all-time totals. This ensures stats bar is correct after page refresh.
+        while (_events.Count > _capacity)
+        {
+            if (_events.TryDequeue(out var evicted))
+                IncrementCounter(evicted.Level, -1);
+        }
+    }
+
+    private void IncrementCounter(string level, int delta)
+    {
+        switch (level)
         {
             case "Error":
-            case "Critical":
-                Interlocked.Increment(ref _errorCount); break;
-            case "Warning":
-                Interlocked.Increment(ref _warnCount); break;
-            case "Information":
-                Interlocked.Increment(ref _infoCount); break;
+            case "Critical": Interlocked.Add(ref _errorCount, delta); break;
+            case "Warning":  Interlocked.Add(ref _warnCount,  delta); break;
+            case "Information": Interlocked.Add(ref _infoCount, delta); break;
         }
     }
 

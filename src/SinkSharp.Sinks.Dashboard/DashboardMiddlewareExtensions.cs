@@ -1,4 +1,5 @@
-using Microsoft.Extensions.Logging;
+using System.Linq;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
@@ -11,76 +12,179 @@ using SinkSharp.Sinks.Dashboard.Server;
 namespace SinkSharp.Sinks.Dashboard;
 
 /// <summary>
-/// Extension methods for mounting the SinkSharp dashboard on an existing
-/// ASP.NET Core application — no separate server or port needed.
+/// Extension methods to register and mount the SinkSharp real-time log dashboard.
 /// </summary>
+/// <remarks>
+/// Typical usage:
+/// <code>
+/// builder.Services.AddSinkSharpDashboard(dashSink);
+/// app.UseSinkSharpDashboard("/sinksharp/dashboard");
+/// </code>
+/// For multi-pod / Kubernetes deployments use
+/// <see cref="AddSinkSharpDashboardRedis"/> to add a Redis SignalR backplane.
+/// </remarks>
 public static class DashboardMiddlewareExtensions
 {
     /// <summary>
-    /// Registers SignalR and the dashboard buffer in the DI container.
-    /// Use this for <b>single-instance deployments</b> — local development,
-    /// single-pod, Docker single container, or any setup with one running instance.
+    /// Registers the SinkSharp dashboard services for a single-pod deployment
+    /// (in-memory SignalR, no external backplane required).
     /// </summary>
-    /// <remarks>
-    /// Deployment guide:
-    /// <list type="bullet">
-    ///   <item><b>Local dev / single pod</b>       → use <see cref="AddSinkSharpDashboard"/></item>
-    ///   <item><b>Multi-pod / Kubernetes replicas</b> → use <see cref="AddSinkSharpDashboardRedis"/> with your existing Redis</item>
-    /// </list>
-    /// Both methods register the same endpoints — only the SignalR transport differs.
-    /// </remarks>
-    /// <param name="services">The application's service collection.</param>
-    /// <param name="sink">The <see cref="DashboardSink"/> created by WithDashboard().</param>
+    /// <param name="services">The <see cref="IServiceCollection"/> to register services into.</param>
+    /// <param name="sink">
+    /// The <see cref="DashboardSink"/> instance created by
+    /// <c>.WithDashboard(out dashSink)</c> in the SinkSharp builder.
+    /// </param>
+    /// <returns>The same <see cref="IServiceCollection"/> for chaining.</returns>
     public static IServiceCollection AddSinkSharpDashboard(
-        this IServiceCollection services,
-        DashboardSink sink)
+        this IServiceCollection services, DashboardSink sink)
     {
         services.AddSignalR();
         services.AddSingleton(sink);
         services.AddSingleton(sink.Buffer);
+        if (!services.Any(d => d.ServiceType == typeof(DashboardTokenStore)))
+            services.AddSingleton(new DashboardTokenStore(null));
         return services;
     }
 
     /// <summary>
-    /// Mounts the SinkSharp real-time log dashboard on the existing application
-    /// at <c>{pathPrefix}/</c> — exactly like <c>app.UseSwaggerUI()</c>.
-    /// <para>
-    /// Example: <c>app.UseSinkSharpDashboard("/sinksharp/dashboard")</c>
-    /// makes the dashboard available at
-    /// <c>https://localhost:5001/sinksharp/dashboard</c>.
-    /// </para>
+    /// Registers the SinkSharp dashboard services with a Redis SignalR backplane for
+    /// multi-pod / Kubernetes deployments. Merges log streams from all replicas into
+    /// a single dashboard view. Safe to reuse your existing Redis instance —
+    /// SinkSharp uses its own channel prefix.
     /// </summary>
-    /// <param name="app">The web application to mount the dashboard on.</param>
+    /// <param name="services">The <see cref="IServiceCollection"/> to register services into.</param>
+    /// <param name="sink">The <see cref="DashboardSink"/> instance from the SinkSharp builder.</param>
+    /// <param name="configureSignalR">
+    /// Callback to add the Redis backplane, e.g.
+    /// <c>signalR => signalR.AddStackExchangeRedis(...)</c>.
+    /// Requires the <c>Microsoft.AspNetCore.SignalR.StackExchangeRedis</c> NuGet package.
+    /// </param>
+    /// <returns>The same <see cref="IServiceCollection"/> for chaining.</returns>
+    public static IServiceCollection AddSinkSharpDashboardRedis(
+        this IServiceCollection services, DashboardSink sink,
+        Action<ISignalRServerBuilder> configureSignalR)
+    {
+        services.AddSingleton(sink);
+        services.AddSingleton(sink.Buffer);
+        if (!services.Any(d => d.ServiceType == typeof(DashboardTokenStore)))
+            services.AddSingleton(new DashboardTokenStore(null));
+        var signalRBuilder = services.AddSignalR();
+        configureSignalR(signalRBuilder);
+        return services;
+    }
+
+    /// <summary>
+    /// Mounts the SinkSharp real-time log dashboard on the given path of your existing
+    /// ASP.NET Core application — same host, same port, no extra server or process.
+    /// </summary>
+    /// <param name="app">The <see cref="WebApplication"/> to mount the dashboard on.</param>
     /// <param name="pathPrefix">
-    /// URL prefix for all dashboard routes. Default: <c>/sinksharp/dashboard</c>.
-    /// Must start with <c>/</c> and must NOT end with <c>/</c>.
+    /// The URL path at which the dashboard is served.
+    /// Default: <c>/sinksharp/dashboard</c>.
+    /// Works automatically with <c>app.UsePathBase()</c>, reverse proxies, and Kubernetes ingress.
+    /// </param>
+    /// <param name="configure">
+    /// Optional callback to configure authentication and access control via
+    /// <see cref="DashboardOptions"/>. When <c>null</c>, the dashboard is open (no auth).
     /// </param>
     /// <returns>The same <see cref="WebApplication"/> for chaining.</returns>
+    /// <example>
+    /// <code>
+    /// // No auth — open dashboard
+    /// app.UseSinkSharpDashboard("/sinksharp/dashboard");
+    ///
+    /// // Bearer JWT — integrate with your existing JWT middleware
+    /// app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    ///     opts.RequireAuthorization("AdminOnly"));
+    ///
+    /// // Shared token — no AddAuthentication() needed
+    /// app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    ///     opts.UseToken(Configuration["Dashboard:Token"]));
+    /// </code>
+    /// </example>
     public static WebApplication UseSinkSharpDashboard(
         this WebApplication app,
-        string pathPrefix = "/sinksharp/dashboard")
+        string pathPrefix = "/sinksharp/dashboard",
+        Action<DashboardOptions>? configure = null)
     {
-        // Resolve the sink and wire the hub context into it
+        var opts = new DashboardOptions();
+        configure?.Invoke(opts);
+
+        // Determine auth mode — injected into HTML so JS knows which strategy to use
+        var authMode = opts._accessToken is not null ? "token"
+                     : opts.UseAuthorization        ? "bearer"
+                     : "none";
+
+        var tokenStore = opts._accessToken is not null
+            ? new DashboardTokenStore(opts._accessToken)
+            : app.Services.GetRequiredService<DashboardTokenStore>();
+
         var sink   = app.Services.GetRequiredService<DashboardSink>();
         var hubCtx = app.Services.GetRequiredService<IHubContext<LogHub>>();
         sink.SetHubContext(hubCtx);
+        sink.SetTokenStore(tokenStore);
 
-        // Wire the queue so stats endpoint can report totalEnqueued/Processed/Dropped
-        var queue = app.Services.GetService<SinkSharp.Core.Queue.AsyncLogQueue>();
+        var queue = app.Services.GetService<AsyncLogQueue>();
         if (queue is not null)
             sink.SetQueue(queue);
 
-        // Dashboard UI — serves the self-contained HTML page.
-        // JS derives hub and stats URLs from window.location.pathname at runtime,
-        // so PathBase, reverse proxies and any path prefix work automatically.
-        app.MapGet(pathPrefix, () =>
-            Results.Content(DashboardHtml.Content, "text/html"));
+        // IP allowlist
+        if (opts.AllowedIpRanges.Length > 0)
+        {
+            var allowed = ParseCidrs(opts.AllowedIpRanges);
+            app.Use(async (ctx, next) =>
+            {
+                if (ctx.Request.Path.StartsWithSegments(pathPrefix))
+                {
+                    var ip = ctx.Connection.RemoteIpAddress;
+                    if (ip is null || !IsAllowed(ip, allowed))
+                    { ctx.Response.StatusCode = 403; await ctx.Response.WriteAsync("Forbidden"); return; }
+                }
+                await next();
+            });
+        }
 
-        // SignalR hub — real-time event stream
-        app.MapHub<LogHub>($"{pathPrefix}/hub");
+        // Basic auth
+        if (opts.BasicAuthUser is not null)
+        {
+            var u = opts.BasicAuthUser; var p = opts.BasicAuthPassword ?? "";
+            app.Use(async (ctx, next) =>
+            {
+                if (ctx.Request.Path.StartsWithSegments(pathPrefix) && !TryBasicAuth(ctx.Request, u, p))
+                {
+                    ctx.Response.StatusCode = 401;
+                    ctx.Response.Headers.WWWAuthenticate = "Basic realm=\"SinkSharp Dashboard\"";
+                    await ctx.Response.WriteAsync("Unauthorized"); return;
+                }
+                await next();
+            });
+        }
 
-        // REST stats endpoint
-        app.MapGet($"{pathPrefix}/stats", (LogBuffer buf, DashboardSink s) =>
+        // token mode: validate simple secret on stats, return zeros not 401
+        if (authMode == "token")
+        {
+            app.Use(async (ctx, next) =>
+            {
+                if (ctx.Request.Path.StartsWithSegments($"{pathPrefix}/stats"))
+                {
+                    var t = ctx.Request.Headers["X-SinkSharp-Token"].FirstOrDefault()
+                         ?? ctx.Request.Query["access_token"].FirstOrDefault();
+                    if (!tokenStore.IsValid(t))
+                    { await ctx.Response.WriteAsJsonAsync(new DashboardStats()); return; }
+                }
+                await next();
+            });
+        }
+
+        // UI — NEVER protected. Page must always load so token bar can appear.
+        // Only hub + stats get RequireAuthorization in bearer mode.
+        // UI — always accessible, auth mode injected into HTML
+        var html  = DashboardHtml.Content.Replace("__AUTH_MODE__", authMode);
+        var ui    = app.MapGet(pathPrefix, () => Results.Content(html, "text/html"));
+
+        // Hub and stats
+        var hub   = app.MapHub<LogHub>($"{pathPrefix}/hub");
+        var stats = app.MapGet($"{pathPrefix}/stats", (LogBuffer buf, DashboardSink s) =>
             Results.Json(new DashboardStats
             {
                 TotalEnqueued  = s.QueueStats?.TotalEnqueued  ?? 0,
@@ -93,63 +197,59 @@ public static class DashboardMiddlewareExtensions
                 UptimeSeconds  = s.UptimeSeconds,
             }));
 
-        // Print dashboard URL to console on startup
-        Console.WriteLine($"[SinkSharp Dashboard] → {app.Urls.FirstOrDefault() ?? "http://localhost"}{pathPrefix}");
+        // bearer mode: RequireAuthorization on hub + stats ONLY — never on UI page
+        if (opts.UseAuthorization)
+        {
+            if (opts._rolePolicy is { Length: > 0 })
+            {
+                var ra = new AuthorizeAttribute { Roles = string.Join(",", opts._rolePolicy) };
+                hub.RequireAuthorization(ra); stats.RequireAuthorization(ra);
+            }
+            else if (opts.PolicyName is not null)
+            { hub.RequireAuthorization(opts.PolicyName); stats.RequireAuthorization(opts.PolicyName); }
+            else
+            { hub.RequireAuthorization(); stats.RequireAuthorization(); }
+        }
 
+        if (opts.EndpointConfig is not null)
+        { opts.EndpointConfig(ui); opts.EndpointConfig(hub); opts.EndpointConfig(stats); }
+
+        Console.WriteLine($"[SinkSharp Dashboard] → {app.Urls.FirstOrDefault() ?? "http://localhost"}{pathPrefix}");
         return app;
     }
 
-    /// <summary>
-    /// Registers SignalR with a Redis backplane for multi-pod / Kubernetes deployments.
-    /// Use this when your app runs more than one replica so all pods stream logs
-    /// to the same dashboard session.
-    /// <para>
-    /// Requires the <c>Microsoft.AspNetCore.SignalR.StackExchangeRedis</c> NuGet package
-    /// installed in <b>your application project</b> (not in SinkSharp itself — keeping
-    /// Redis an optional dependency).
-    /// </para>
-    /// <para>
-    /// Safe to reuse your existing Redis instance — use a unique <c>channelPrefix</c>
-    /// per app to keep log streams isolated from each other and from your existing
-    /// session cache, distributed cache, and rate limiting keys.
-    /// </para>
-    /// </summary>
-    /// <param name="services">The application service collection.</param>
-    /// <param name="sink">The <see cref="DashboardSink"/> created by WithDashboard().</param>
-    /// <param name="configureSignalR">
-    /// Action to configure the <see cref="ISignalRServerBuilder"/> — wire your Redis
-    /// backplane here using <c>AddStackExchangeRedis()</c> from the
-    /// <c>Microsoft.AspNetCore.SignalR.StackExchangeRedis</c> package.
-    /// </param>
-    /// <example>
-    /// <code>
-    /// // 1. Install in YOUR project (not in SinkSharp):
-    /// //    dotnet add package Microsoft.AspNetCore.SignalR.StackExchangeRedis
-    ///
-    /// // 2. Register:
-    /// builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
-    ///     signalR.AddStackExchangeRedis(
-    ///         Configuration["Redis:ConnectionString"],
-    ///         options => options.Configuration.ChannelPrefix =
-    ///             StackExchange.Redis.RedisChannel.Literal("MyApp.SinkSharp")));
-    /// </code>
-    /// </example>
-    public static IServiceCollection AddSinkSharpDashboardRedis(
-        this IServiceCollection services,
-        DashboardSink sink,
-        Action<ISignalRServerBuilder> configureSignalR)
+    private static List<(System.Net.IPAddress N, int P)> ParseCidrs(string[] ranges)
     {
-        services.AddSingleton(sink);
-        services.AddSingleton(sink.Buffer);
-
-        // AddSignalR() returns ISignalRServerBuilder.
-        // The consumer calls .AddStackExchangeRedis() on it from their own project
-        // — SinkSharp.Sinks.Dashboard does not reference StackExchangeRedis directly,
-        // keeping it a true optional dependency.
-        var signalRBuilder = services.AddSignalR();
-        configureSignalR(signalRBuilder);
-
-        return services;
+        var r = new List<(System.Net.IPAddress, int)>();
+        foreach (var s in ranges)
+        {
+            var p = s.Split('/');
+            if (System.Net.IPAddress.TryParse(p[0], out var ip))
+                r.Add((ip, p.Length > 1 ? int.Parse(p[1]) : 32));
+        }
+        return r;
     }
 
+    private static bool IsAllowed(System.Net.IPAddress remote, List<(System.Net.IPAddress N, int P)> cidrs)
+    {
+        foreach (var (network, prefix) in cidrs)
+        {
+            if (remote.AddressFamily != network.AddressFamily) continue;
+            var rem = remote.GetAddressBytes(); var net = network.GetAddressBytes();
+            var full = prefix / 8; var bits = prefix % 8; var ok = true;
+            for (var i = 0; i < full && ok; i++) if (rem[i] != net[i]) ok = false;
+            if (ok && bits > 0) { var m = (byte)(0xFF << (8-bits)); if ((rem[full]&m) != (net[full]&m)) ok=false; }
+            if (ok) return true;
+        }
+        return false;
+    }
+
+    private static bool TryBasicAuth(HttpRequest req, string user, string pass)
+    {
+        var h = req.Headers.Authorization.FirstOrDefault();
+        if (h is null || !h.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase)) return false;
+        try { var d = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(h["Basic ".Length..]));
+              var c = d.IndexOf(':'); return c>=0 && d[..c]==user && d[(c+1)..]==pass; }
+        catch { return false; }
+    }
 }

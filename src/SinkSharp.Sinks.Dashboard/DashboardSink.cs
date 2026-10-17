@@ -38,6 +38,8 @@ public sealed class DashboardSink : ISink
 
     internal void SetHubContext(IHubContext<LogHub> hub) => _hub = hub;
     internal void SetQueue(AsyncLogQueue queue)          => _queue = queue;
+    internal void SetTokenStore(DashboardTokenStore ts)  => _tokens = ts;
+    private DashboardTokenStore _tokens = new(null);
 
     /// <inheritdoc/>
     public async ValueTask EmitAsync(LogEvent logEvent, CancellationToken ct = default)
@@ -45,7 +47,9 @@ public sealed class DashboardSink : ISink
         var ev = DashboardLogEvent.From(logEvent);
         Buffer.Add(ev);
         if (_hub is not null)
-            await _hub.Clients.All.SendAsync("log", ev, ct);
+            // Send only to the "logs" group — clients that passed a valid token
+            // (or token auth is disabled). Unauthenticated connections are not in the group.
+            await _hub.Clients.Group("logs").SendAsync("log", ev, ct);
     }
 
     /// <inheritdoc/>

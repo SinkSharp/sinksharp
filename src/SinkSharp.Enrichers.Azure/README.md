@@ -70,7 +70,7 @@ dotnet run
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.2 |
+| SinkSharp.Core | 1.0.3 |
 
 ## Release notes
 

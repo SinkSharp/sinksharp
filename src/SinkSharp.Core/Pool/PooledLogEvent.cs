@@ -24,6 +24,7 @@ public sealed class PooledLogEvent : LogEvent
     {
         _pool = pool;
     }
+
     /// <summary>Reinitialises the event with new values before reuse.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Reset(
@@ -36,17 +37,14 @@ public sealed class PooledLogEvent : LogEvent
 
     /// <summary>
     /// Clear heavy references before returning to pool.
-    /// This ensures pooled slots don't anchor large strings/dicts
-    /// across GC cycles, preventing Gen1/Gen2 promotion.
+    /// Ensures pooled slots don't anchor large strings across GC cycles.
     /// </summary>
     public void ReturnToPool()
     {
-        // Clear heavy fields so pooled slot doesn't hold onto large allocations
-        // The pool slot itself is long-lived (array in Gen2) but the objects
-        // it referenced can now be collected by Gen0
+        // Properties.Clear() keeps the Dictionary instance alive but clears
+        // all entries — Entry[] array is retained for next reuse, no re-allocation.
         Properties.Clear();
         RenderedMessage = string.Empty;
-
         _pool.Return(this);
     }
 }

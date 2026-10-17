@@ -41,7 +41,7 @@ public sealed class LogPipeline
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
         // 1. Enrich
-        var bag = new PropertyBag(logEvent.Properties);
+        var bag = new PropertyBag(logEvent);
         foreach (var enricher in _enrichers)
             enricher.Enrich(logEvent, bag);
 

@@ -8,12 +8,14 @@ High-performance structured logging for .NET 9. Drop-in `ILogger<T>` replacement
 
 ## Performance
 
-| Metric | SinkSharp | Serilog | Difference |
+| Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path latency | **~500 ns** | ~2,810 ns | 4.2× faster |
-| Allocation (0 props) | **92 B** | 161 B | 43% less |
-| Lock contentions (32 threads) | **1.3** | 979 | 891× less |
-| E2E drain — 32 producers | **31 ms** | — | 0 dropped |
+| Hot path no enrichers | **435 ns** | 1,742 ns | 4.0× faster |
+| Hot path all enrichers | **473 ns** | 1,742 ns | 3.7× faster |
+| P99 mixed load | **444 ns** | 2,009 ns | 4.5× faster |
+| Allocation 3 props | **412 B** | 473 B | 13% less |
+| Lock contentions 32 threads | **0** | 207 | Zero vs 207 |
+| Sustained 8 threads | **2,522 μs** | 4,371 μs | 1.7× faster |
 
 ## Install
 
@@ -86,15 +88,19 @@ app.MapHealthChecks("/health");
 
 ## Release notes
 
+### v1.0.3
+- Performance: `EnsureCapacity` called before property extraction — avoids dictionary rehash
+- All v1.0.2 fixes included
+
 ### v1.0.2
 - Fixed email regex: `[A-Z|a-z]` → `[A-Za-z]` in `PiiMaskingEnricher`
 - `CorrelationId` captured on caller thread — correctly visible on drainer thread
 - `PendingCount` uses safe counter arithmetic — `ChannelReader.Count` throws on striped channels
 
 ### v1.0.0
-- Striped async channel queue — one channel per CPU core, 891× less lock contention vs Serilog at 32 threads
+- Striped async channel queue — one channel per CPU core, zero lock contentions at 32 threads
 - MessageTemplate caching — zero parse cost after first call per unique template
-- LogEvent object pool — 43% less allocation at 0 properties
+- LogEvent object pool — reduced allocation and GC pressure under sustained load
 - Built-in PII masking (email, credit card, SSN, phone)
 - Correlation ID auto-propagation via AsyncLocal — captured on caller thread, not drainer thread
 - Per-category minimum level overrides

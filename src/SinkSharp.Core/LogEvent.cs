@@ -7,26 +7,19 @@ namespace SinkSharp.Core;
 /// <summary>
 /// Carries a single log event through the pipeline.
 ///
-/// v0.2 allocation improvements:
-///   - EventId: Interlocked counter (not Guid) — saves ~120B
-///   - Properties: pre-sized, skipped when no placeholders — saves ~200B
-///   - Template tokens: from MessageTemplateCache — zero parse after first call
-///   - Reinitialise(): supports object pooling — reuse without new allocation
-/// </summary>
-/// <summary>
-/// Carries a single structured log event through the SinkSharp pipeline.
-/// Created by <see cref="SinkSharpLogger"/>, enriched, formatted, and routed to sinks.
+/// Allocation strategy:
+///   - Properties Dictionary: allocated at construction with capacity=0 (tiny header, no Entry[]).
+///     Enrichers reuse it on pool return via Clear() — no re-allocation per event.
+///   - EnsureCapacity called before ExtractFromTokens to avoid rehash on first Add().
+///   - EventId: Interlocked counter (not Guid) — saves ~120B per event.
+///   - Template tokens: from MessageTemplateCache — zero parse cost after first call.
+///   - Reinitialise(): supports object pooling — reuse without new heap allocation.
 /// </summary>
 public class LogEvent
 {
     private static long _counter;
 
     /// <summary>Creates a new <see cref="LogEvent"/>.</summary>
-    /// <param name="level">Severity level.</param>
-    /// <param name="messageTemplate">Message template with optional <c>{Property}</c> placeholders.</param>
-    /// <param name="properties">Values to substitute into the template placeholders.</param>
-    /// <param name="exception">Optional exception associated with this event.</param>
-    /// <param name="category">Logger category name, e.g. <c>MyApp.OrderService</c>.</param>
     public LogEvent(
         LogLevel   level,
         string     messageTemplate,
@@ -63,8 +56,9 @@ public class LogEvent
     public string? MachineName   => GetString("MachineName");
 
     /// <summary>
-    /// Re-initialise for object pool reuse.
-    /// Called by PooledLogEvent.Reset() before handing back to caller.
+    /// Re-initialise for object pool reuse without re-allocation.
+    /// Called by PooledLogEvent.Reset() before returning to caller.
+    /// Keeps the existing Dictionary instance — clears contents without deallocation.
     /// </summary>
     protected void Reinitialise(
         LogLevel   level,
@@ -73,6 +67,7 @@ public class LogEvent
         Exception? exception,
         string?    category)
     {
+        // Clear contents but keep Dictionary alive — Entry[] retained, no re-allocation.
         Properties.Clear();
         RenderedMessage = string.Empty;
         Initialise(level, messageTemplate, properties, exception, category);
@@ -97,17 +92,11 @@ public class LogEvent
         {
             var tokens    = MessageTemplateCache.GetOrParse(messageTemplate);
             var propCount = CountPropertyTokens(tokens);
-            // Pre-size to avoid rehashing
-            EnsureCapacity(Math.Max(propCount, properties.Length));
+            var capacity  = Math.Max(propCount, properties.Length);
+            // Pre-size with exact capacity to avoid rehash on first Add().
+            Properties.EnsureCapacity(capacity);
             ExtractFromTokens(tokens, properties);
         }
-    }
-
-    private void EnsureCapacity(int capacity)
-    {
-        // Dictionary doesn't expose EnsureCapacity in all targets —
-        // we sized it at construction; just clear and reuse
-        // (Properties.Clear() already called in Reinitialise)
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
