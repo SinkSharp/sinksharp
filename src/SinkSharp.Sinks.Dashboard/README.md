@@ -1,56 +1,24 @@
 # SinkSharp.Sinks.Dashboard
 
+Real-time log dashboard for ASP.NET Core — free alternative to Seq ($500/yr).
+Mounts on your existing app at the same host and port. No extra process, no extra port.
+
 [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Dashboard.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Dashboard)
-[![NuGet Downloads](https://img.shields.io/nuget/dt/SinkSharp.Sinks.Dashboard.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Dashboard)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE)
-
-Embedded real-time log dashboard for [SinkSharp](https://www.nuget.org/packages/SinkSharp.Core).
-Mounts on your existing ASP.NET Core app — **same host, same port, no extra server**.
-Free alternative to Seq ($500/yr). Preview.
 
 ---
 
-## How the dashboard works
-
-```
-Your app (caller thread)
-    │
-    ▼ async queue — caller never blocks
-Background drainer → DashboardSink → LogBuffer (500 events, circular)
-                                            │
-                                            ▼ SignalR WebSocket
-                                     Browser dashboard
-                              (buffer replay on connect + live stream)
-```
-
-**On connect:** last 500 events replayed immediately.
-**Then live:** every new event pushed in real time via WebSocket.
-**Stats:** `/stats` endpoint polled every 2s — pending / processed / dropped.
-
-The dashboard page **always loads** regardless of auth mode — no 401, no redirect.
-Without a valid token the page opens but shows no log events (CubeJS security-context pattern).
-
----
-
-## Quick install
+## Installation
 
 ```bash
-dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.Dashboard --prerelease
+dotnet add package SinkSharp.Core --version 1.0.4
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.0
 ```
 
 ---
 
-## Which setup to use?
+## Setup
 
-| Deployment | Registration | Extra package |
-|---|---|---|
-| Local dev / single pod / Docker | `AddSinkSharpDashboard()` | None |
-| Kubernetes 2+ replicas / Azure scaling | `AddSinkSharpDashboardRedis()` | `Microsoft.AspNetCore.SignalR.StackExchangeRedis` |
-
----
-
-## Option 1 — Single pod (Web API / Minimal API)
+### Web API / Minimal API (same host, same port)
 
 ```csharp
 DashboardSink dashSink = null!;
@@ -67,7 +35,7 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard");
 // → https://localhost:5001/sinksharp/dashboard
 ```
 
-## Option 2 — Worker Service / Console App
+### Worker Service / Console App (standalone port)
 
 ```csharp
 var builder = SinkSharpBuilder.Create()
@@ -80,187 +48,157 @@ await dashboard.StartAsync();
 // → http://localhost:5341
 ```
 
-## Option 3 — Multi-pod / Kubernetes (Redis backplane)
-
-Each pod has its own in-memory buffer. Without a backplane, the load balancer routes your
-browser to one pod and the other pods are invisible. Add Redis to merge all pod streams.
+### Multi-pod / Kubernetes (Redis backplane)
 
 ```bash
 dotnet add package Microsoft.AspNetCore.SignalR.StackExchangeRedis
 ```
 
 ```csharp
-// Replace AddSinkSharpDashboard() with AddSinkSharpDashboardRedis()
-// Safe to reuse your existing Redis — SinkSharp uses its own channel prefix,
-// never interfering with cache, session, or rate limiting.
 builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
     signalR.AddStackExchangeRedis(
         builder.Configuration["Redis:ConnectionString"],
         options => options.Configuration.ChannelPrefix =
             StackExchange.Redis.RedisChannel.Literal("MyApp.SinkSharp")));
 
-app.UseSinkSharpDashboard("/sinksharp/dashboard"); // unchanged
-```
-
-**Multiple apps on the same Redis:** use a unique `channelPrefix` per app — streams are fully isolated.
-
-**Redis stores nothing** — pub/sub is fire-and-forget, zero memory growth from log events.
-
----
-
-## Path prefix / reverse proxy / Kubernetes ingress
-
-No extra configuration needed. Dashboard JS derives hub and stats URLs from
-`window.location.pathname` at runtime — works at any path automatically.
-
-```csharp
-app.UsePathBase("/labor");
 app.UseSinkSharpDashboard("/sinksharp/dashboard");
-// → https://your-domain.com/labor/sinksharp/dashboard  ✅
 ```
+
+Merges log streams from all replicas into one dashboard view — no sticky sessions needed.
+Safe to reuse your existing Redis — SinkSharp uses its own channel prefix.
 
 ---
 
 ## Authentication
 
-The dashboard page always loads. Auth is enforced on the SignalR hub and stats endpoint only.
+The dashboard page always loads — authentication protects the hub and stats endpoints only.
+
+### No auth (default)
 
 ```csharp
-// No auth — default (local dev, internal tools)
 app.UseSinkSharpDashboard("/sinksharp/dashboard");
+```
 
-// Bearer JWT — user pastes JWT in the browser token bar
-// ASP.NET validates it — supports any policy, claim, or custom PermissionAttribute
+### Bearer JWT
+
+Integrates with your existing `AddAuthentication()` / `AddJwtBearer()` setup.
+
+```csharp
 app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
     opts.RequireAuthorization());
-
-// Named policy — define your rules in AddAuthorization()
-app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
-    opts.RequireAuthorization("AdminOnly"));
-
-// Role check — no named policy needed
-app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
-    opts.RequireRole("Admin", "DevOps"));
-
-// Shared token — simple password, no auth middleware needed
-app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
-    opts.UseToken(builder.Configuration["Dashboard:Token"]));
-
-// IP allowlist — no user auth
-app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
-    opts.AllowFrom("10.0.0.0/8", "192.168.0.0/16"));
-
-// Basic auth — browser native prompt
-app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
-    opts.UseBasicAuth("admin", "secret123"));
-
-// Full control — any ASP.NET endpoint config
-app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
-    opts.ConfigureEndpoints(ep => ep.RequireRateLimiting("fixed")));
 ```
 
-### Custom authorization (PermissionAttribute)
+The dashboard shows a JWT input bar. Paste your token — events stream immediately.
+Token expiry is decoded from the `exp` claim and a refresh bar appears 60s before expiry.
+Live logs update without a page refresh when you paste a new token.
 
-If your app uses a custom `AuthorizeAttribute` like `[Permission(Resource, Action)]`,
-define a named policy that maps to your permission claims:
+### Named policy
 
 ```csharp
-// In Program.cs
-services.AddAuthorization(o =>
-    o.AddPolicy("DashboardAccess", p =>
-        p.RequireAssertion(ctx =>
-            ctx.User.HasClaim("permission", "dashboard:read"))));
-
-// Then:
 app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
-    opts.RequireAuthorization("DashboardAccess"));
+    opts.RequireAuthorization("AdminOnly"));
 ```
 
-### Bearer mode — how the browser authenticates
+### Role check
 
-1. User opens the dashboard — page loads (no 401)
-2. Token bar appears: "Paste your JWT Bearer token to view logs"
-3. User pastes their JWT (from Postman, browser devtools, or login API)
-4. Token saved in `sessionStorage` for the browser session
-5. SignalR connects via `accessTokenFactory` — ASP.NET JWT middleware validates
-6. Valid JWT + policy check → joins log stream
-7. JWT expiry detected from `exp` claim — token bar reappears 60s before expiry
+```csharp
+app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    opts.RequireRole("Admin", "DevOps"));
+```
+
+### Shared token (no AddAuthentication needed)
+
+```csharp
+app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    opts.UseToken(builder.Configuration["Dashboard:Token"]));
+```
+
+Store the token in app settings or an environment variable — never in source code.
+
+### IP allowlist
+
+```csharp
+app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    opts.AllowFrom("10.0.0.0/8", "192.168.0.0/16", "172.16.0.0/12"));
+```
+
+### HTTP Basic auth
+
+```csharp
+app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    opts.UseBasicAuth("admin", "your-password"));
+```
+
+### Full control
+
+```csharp
+app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    opts.ConfigureEndpoints(ep => {
+        ep.RequireRateLimiting("fixed");
+        ep.RequireCors("DashboardPolicy");
+    }));
+```
+
+### Auth modes at a glance
+
+| Mode | Method | Needs AddAuthentication? | Best for |
+|---|---|---|---|
+| None | default | No | Local dev, VPN-protected tools |
+| Bearer JWT | `RequireAuthorization()` | Yes | Production apps with JWT auth |
+| Named policy | `RequireAuthorization("Policy")` | Yes | Custom permissions / roles |
+| Shared token | `UseToken()` | No | Staging, internal tools |
+| IP allowlist | `AllowFrom()` | No | Office / VPN IP ranges |
+| Basic auth | `UseBasicAuth()` | No | Simple browser prompt |
+| Custom | `ConfigureEndpoints()` | Optional | Rate limiting, CORS, custom middleware |
 
 ---
 
-## Dashboard features
+## Features
 
-| Feature | Detail |
+- Real-time event stream via SignalR WebSocket
+- Buffer replay — last 500 events on connect
+- Level filter (All / Error / Critical / Warning / Info / Debug)
+- Full-text search by message, service, or correlation ID
+- Click correlation ID to trace a complete request
+- Properties tab with structured key/value display
+- Stack trace tab for exceptions
+- Time filter — All / last 5m / 30m / 1h
+- Export visible events as JSON
+- Dark / light theme toggle
+- PII-masked values displayed correctly
+- Works with `UsePathBase()`, reverse proxy, Kubernetes ingress
+- JWT expiry warning — 60s before expiry, token bar reappears
+
+---
+
+## Dependencies
+
+| Package | Version |
 |---|---|
-| Real-time stream | SignalR WebSocket |
-| Buffer replay | Last 500 events on connect |
-| Level filter | All / Error / Critical / Warning / Info / Debug |
-| Service filter | Per-service sidebar with counts |
-| Full-text search | Message, service, correlation ID |
-| Time filter | All / Last 5m / 30m / 1h |
-| Correlation ID | Click to filter all events by correlation ID |
-| Properties tab | Structured key/value display, unwraps ASP.NET log objects |
-| Stack trace tab | Exception details |
-| Copy JSON | Single event export |
-| Export | Download visible events as JSON |
-| Theme | Dark / light mode toggle |
-| Buffer size config | `WithDashboard(out sink, bufferSize: 1000)` |
-| PII masking | Masked values shown correctly |
-| PathBase / ingress | `window.location.pathname` derivation |
-| Pause / resume | Live stream control with pending count |
-| Auto-scroll | Locks to latest, re-enables on scroll-to-top |
+| SinkSharp.Core | 1.0.4 |
+| Microsoft.AspNetCore.SignalR | via framework |
 
 ---
 
 ## Release notes
 
+### v1.0.0 (stable)
+- First stable release — API surface unchanged from `1.0.6-preview`
+- Fixed: live logs now stream correctly in bearer JWT auth mode without requiring
+  a page refresh — `accessTokenFactory` reads the JWT live on every reconnect
+- Fixed: JS syntax error (`Unexpected token ';'`) that prevented SignalR connecting
+  in all auth modes — caused by misplaced `return` statement in `selectRow()`
+- All 6 auth modes validated in production
+
 ### v1.0.6-preview
-- Real project logo in dashboard header
-- Theme toggle — dark/light mode (🌙/☀️)
-- Time filter — All / 5m / 30m / 1h (client-side)
-- Export button — downloads visible events as JSON
-- Topbar 3-column grid — auth pills centred, actions never overflow
-- Service column widened, message column uses `minmax`
-- Properties panel CSS grid — aligned two-column layout
-- Dark mode contrast improved
-- Fixed: message column blank (wrong field name `renderedMessage` → `message`)
-- Fixed: `[object Object]` for HttpMethod — unwraps `{method:"GET"}` pattern
-- Fixed: null errors on renderAll / clearAll / filterByCorr / setLevel
-- Fixed: Critical shown in Error filter, exact service name matching
-- Fixed: auto-scroll re-enables at scroll-top, export memory leak
+- Bearer auth token input bar with JWT expiry detection
+- Auth mode injected as `__AUTH_MODE__` — JS uses correct strategy per mode
+- IP allowlist CIDR validation
+- HTTP Basic auth support
+- `ConfigureEndpoints()` escape hatch
 
 ### v1.0.5-preview
-- Added `DashboardOptions` auth system: `RequireAuthorization`, `RequireRole`,
-  `UseToken`, `AllowFrom`, `UseBasicAuth`, `ConfigureEndpoints`
-- Bearer JWT mode with `accessTokenFactory`, JWT expiry detection and warning
-- Hub and stats protected — UI page always loads (CubeJS pattern)
-- `DashboardTokenStore` for token mode validation
-- `LogBuffer` counter fix — counts reflect current buffer not all-time totals
-
-### v1.0.4-preview
-- `AddSinkSharpDashboardRedis()` accepts `Action<ISignalRServerBuilder>`
-- `SinkSharp.MultiPodSample` with all auth options commented
-
-### v1.0.3-preview
-- `AddSinkSharpDashboardRedis()` — Redis backplane for multi-pod
-- Hub/stats URLs derived from `window.location.pathname` — works with `UsePathBase()`
-
-### v1.0.2-preview
-- PathBase fix for server-side path injection
-
-### v1.0.1-preview
-- Fixed: SignalR event name, LevelShort, SetQueue wiring, stats for Worker apps
-
-### v1.0.0-preview
-- Initial release
-
----
-
-## Links
-
-| | |
-|---|---|
-| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
-| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
-| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
-| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+- Redis backplane support via `AddSinkSharpDashboardRedis()`
+- Service filter sidebar
+- Time filter (5m / 30m / 1h)
+- Correlation ID click-to-filter

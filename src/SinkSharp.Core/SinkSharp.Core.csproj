@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-category log levels, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp</PackageTags>
     <Authors>SinkSharp</Authors>
