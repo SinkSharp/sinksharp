@@ -22,5 +22,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\SinkSharp.Core\SinkSharp.Core.csproj" />
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.Dashboard\SinkSharp.Sinks.Dashboard.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.Console\SinkSharp.Sinks.Console.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.File\SinkSharp.Sinks.File.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Enrichers.Azure\SinkSharp.Enrichers.Azure.csproj" />
   </ItemGroup>
 </Project>

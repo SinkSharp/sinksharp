@@ -155,8 +155,11 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     }
 
     /// <summary>Signals all drainer tasks to stop and waits for them to complete.</summary>
+
+    /// <summary>Disposes the queue, draining all pending events first. Idempotent.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (Volatile.Read(ref _disposed) == 1) return;
         await DrainAndStopAsync();
         _cts.Cancel();
         _cts.Dispose();

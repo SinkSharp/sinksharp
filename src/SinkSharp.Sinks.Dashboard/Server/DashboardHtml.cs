@@ -739,35 +739,25 @@ function selectRow(id) {
     </div>`;
 
     // ── Properties tab ──
-    const props = e.properties || {};
+    const props    = e.properties || {};
     const propKeys = Object.keys(props);
-    const rows = propKeys.length
-        ? propKeys.map(k => {
-            const v = props[k];
-            let disp;
-            if (v === null || v === undefined) disp = '—';
-            else if (typeof v === 'object') {
-                // Unwrap structured logging objects like { Value: "GET", $type: "Scalar" }
-                // Handle common structured logging object shapes:
-                // {"Value":"GET"} → "GET"  (Serilog scalar)
-                // {"method":"GET"} → "GET"  (single-key object)
-                // {"$type":"...","Value":"X"} → "X"
-                if (v.Value !== undefined)       disp = String(v.Value);
-                else if (v.value !== undefined)  disp = String(v.value);
-                else {
-                    // Remove $type then check if one meaningful key remains
-                    const keys = Object.keys(v).filter(k => !k.startsWith('$'));
-                    if (keys.length === 1)       disp = String(v[keys[0]]);
-                    else                          disp = JSON.stringify(v);
-                }
-            } else { disp = String(v); }
-            return `<div class="prop-row"><span class="p-key" title="${esc(k)}">${esc(k)}</span><span class="p-val">${esc(disp)}</span></div>`;
-          });
-        const propsHtml = rows.length
-            ? '<div class="prop-tbl">' + rows.join('') + '</div>'
-            : '<span class="d-empty">No properties on this event</span>';
-        document.getElementById('tab-props').innerHTML = propsHtml;
-        return; // early return — we set innerHTML above
+    const propRows = propKeys.map(k => {
+        const v = props[k];
+        let disp;
+        if (v === null || v === undefined) disp = '—';
+        else if (typeof v === 'object') {
+            if (v.Value !== undefined)      disp = String(v.Value);
+            else if (v.value !== undefined) disp = String(v.value);
+            else {
+                const keys = Object.keys(v).filter(k2 => !k2.startsWith('$'));
+                disp = keys.length === 1 ? String(v[keys[0]]) : JSON.stringify(v);
+            }
+        } else { disp = String(v); }
+        return `<div class="prop-row"><span class="p-key" title="${esc(k)}">${esc(k)}</span><span class="p-val">${esc(disp)}</span></div>`;
+    });
+    document.getElementById('tab-props').innerHTML = propRows.length
+        ? '<div class="prop-tbl">' + propRows.join('') + '</div>'
+        : '<span class="d-empty">No properties on this event</span>';
 
     // ── Stack trace tab ──
     document.getElementById('tab-stack').innerHTML = e.exception
