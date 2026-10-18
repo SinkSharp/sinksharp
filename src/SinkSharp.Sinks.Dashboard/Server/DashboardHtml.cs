@@ -531,7 +531,10 @@ function buildConnection() {
     }
     if (AUTH_MODE === 'bearer') {
         return new signalR.HubConnectionBuilder()
-            .withUrl(hubUrl, { accessTokenFactory: () => token })
+            // accessTokenFactory is called on EVERY connect/reconnect attempt.
+            // Must read from sessionStorage each time so a refreshed token
+            // is picked up automatically on reconnect after expiry.
+            .withUrl(hubUrl, { accessTokenFactory: () => getToken() })
             .withAutomaticReconnect().build();
     }
     return new signalR.HubConnectionBuilder()
