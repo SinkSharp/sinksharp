@@ -8,23 +8,19 @@
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
-    <RepositoryUrl>https://github.com/SinkSharp/sinksharp</RepositoryUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
-    <PackageReleaseNotes>
-v1.0.0 — Initial release
-• Striped async channel queue (one per CPU core)
-• MessageTemplate caching — zero parse cost after first call
-• LogEvent object pool — reduced GC pressure
-• Built-in PII masking (email, credit card, SSN, phone)
-• Correlation ID auto-propagation via AsyncLocal
-• Per-category log level overrides
-• MEL ILogger&lt;T&gt; compatible — no code changes needed
-• Full GitHub Actions Trusted Publishing support
-See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+<PackageReleaseNotes>
+v1.0.0 — Compatible with SinkSharp.Core 1.0.5
+• Reads Azure environment variables once at startup — zero runtime cost per event
+• App Service / Functions: AzureSiteName, AzureSlot, AzureRegion, AzureResourceGroup
+• AKS / Container Apps: K8sPodName, K8sNamespace
+• Missing variables silently omitted — safe to use locally
+See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
