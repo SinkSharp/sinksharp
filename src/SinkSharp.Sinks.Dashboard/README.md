@@ -10,8 +10,8 @@ Mounts on your existing app at the same host and port. No extra process, no extr
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.4
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.0
+dotnet add package SinkSharp.Core --version 1.0.5
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.1
 ```
 
 ---
@@ -167,6 +167,8 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 - Dark / light theme toggle
 - PII-masked values displayed correctly
 - Works with `UsePathBase()`, reverse proxy, Kubernetes ingress
+- Copy correlation ID to clipboard — ⧉ button in detail panel, 1.5s confirmation
+- Shareable URL with active filters — filters encoded in URL hash, restored on page load
 - JWT expiry warning — 60s before expiry, token bar reappears
 
 ---
@@ -175,12 +177,20 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.4 |
+| SinkSharp.Core | 1.0.5 |
 | Microsoft.AspNetCore.SignalR | via framework |
 
 ---
 
 ## Release notes
+
+### v1.0.1
+- Copy correlation ID to clipboard — ⧉ button inline next to correlation ID in detail panel.
+  Clicks copy the raw ID string with a 1.5s ✓ confirmation. Does not trigger row selection.
+- Shareable URL with active filters — active level, service, correlation, search, and time filters
+  are encoded into the URL hash via `history.replaceState`. Filters restore on page load before
+  hub connection. Share a pre-filtered view by copying the browser URL. Hash clears on "Clear all".
+- Core dependency updated to 1.0.5
 
 ### v1.0.0 (stable)
 - First stable release — API surface unchanged from `1.0.6-preview`

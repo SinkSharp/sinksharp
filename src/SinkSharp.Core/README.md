@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.4
+dotnet add package SinkSharp.Core --version 1.0.5
 ```
 
 ---
@@ -43,7 +43,15 @@ builder.Services.AddSinkSharp(options => options
     .WithPiiMasking()          // masks email, credit card, SSN, phone in all events
     .WithEnvironment("MyApp", "Production")  // stamps AppName, Environment, MachineName
     .WithAzureContext()        // stamps Azure App Service / AKS context
+    // HTTP context enrichers — Web API / Minimal API only.
+    // Silently skip when HttpContext is null (Worker Service, Console App, background jobs).
+    .WithRequestId(accessor)   // stamps RequestId from HttpContext.TraceIdentifier
+    .WithUserContext(accessor)  // stamps UserId, UserName, UserRole from ClaimsPrincipal (authenticated requests only)
     .WriteTo(new ColoredConsoleSink()));
+
+// One-line correlation middleware — Web API / Minimal API only.
+// Worker Service / Console App: use CorrelationContext.Use(id) directly in your code.
+app.UseSinkSharp();
 ```
 
 ---
@@ -74,6 +82,13 @@ Benchmarks run on .NET 9.0.20, Windows 11, 8-core machine.
 ---
 
 ## Release notes
+
+### v1.0.5
+- Added `WithRequestId(accessor)` — stamps `RequestId` from `HttpContext.TraceIdentifier`
+- Added `WithUserContext(accessor)` — stamps `UserId`, `UserName`, `UserRole` from `ClaimsPrincipal`; safe for anonymous endpoints
+- Added `app.UseSinkSharp()` — one-line `X-Correlation-Id` middleware replacing the manual middleware block
+- Added `WriteTo(sink, minLevel)` — per-sink minimum log level independent of global minimum
+- Added `AddSinkSharpRequestId()` and `AddSinkSharpUserContext()` DI helpers
 
 ### v1.0.4
 - Fixed: `DisposeAsync()` is now idempotent — calling it multiple times no longer

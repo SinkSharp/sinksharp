@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-category log levels, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -41,6 +41,8 @@ See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANG
     <PackageReference Include="Microsoft.Extensions.ObjectPool"                    Version="9.0.0" />
     <!-- IHealthCheck, HealthCheckResult, IHealthChecksBuilder -->
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks"     Version="9.0.0" />
+    <!-- IHttpContextAccessor, HttpContext, IApplicationBuilder — for RequestIdEnricher, UserContextEnricher, middleware -->
+    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions"            Version="2.2.0" />
   </ItemGroup>
 
   <ItemGroup>

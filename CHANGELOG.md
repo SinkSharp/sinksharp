@@ -1,3 +1,47 @@
+## [1.0.5] — 2026-10-20
+
+### SinkSharp.Core 1.0.5
+
+**New features**
+- Added `WithRequestId(accessor)` enricher — stamps `RequestId` from `HttpContext.TraceIdentifier`
+  on every log event. Captures on the caller thread (safe — `HttpContext` is not accessible on the
+  drainer thread). Works alongside `WithCorrelationId()` — both properties coexist on the same event.
+  Requires `builder.Services.AddHttpContextAccessor()`. Register via `AddSinkSharpRequestId()` in DI.
+- Added `WithUserContext(accessor)` enricher — stamps `UserId` (sub), `UserName` (name), `UserRole`
+  (role) from the authenticated `ClaimsPrincipal`. Safe for anonymous and unauthenticated requests —
+  silently skips events when `Identity.IsAuthenticated` is false (anonymous endpoints, health checks,
+  pre-auth middleware). Custom claim types via `WithUserContext(accessor, claims: new[] { "sub", "email" })`.
+  Register via `AddSinkSharpUserContext()` in DI.
+- Added `app.UseSinkSharp()` middleware — handles the full `X-Correlation-Id` lifecycle in one call:
+  reads from incoming header, generates a 12-char GUID if absent, sets `CorrelationContext.Current`
+  (flows through all awaits), writes `X-Correlation-Id` to the response. Replaces the manual
+  middleware block that every sample previously required. Extension method on `IApplicationBuilder`
+  via `SinkSharp.Core.Middleware` namespace.
+- Added `WriteTo(sink, minLevel)` overload — per-sink minimum log level independent of the global
+  minimum. Events below `minLevel` are silently skipped for that sink only. `LogLevel.None` (the
+  default) means no per-sink guard. Compatible with all sinks including `WithDashboard(out sink, minLevel)`.
+- Added `AddSinkSharpRequestId()` and `AddSinkSharpUserContext()` DI registration helpers in
+  `ServiceCollectionExtensions` — resolve `IHttpContextAccessor` from the built container after
+  `AddSinkSharp()` completes, avoiding the early-container build timing issue.
+
+---
+
+## [1.0.1] — Dashboard — 2026-10-20
+
+### SinkSharp.Sinks.Dashboard 1.0.1
+
+**New features**
+- Copy correlation ID to clipboard — a ⧉ button now appears inline next to the correlation ID in
+  the detail panel. One click copies the raw ID string. Button shows ✓ for 1.5s to confirm. Does
+  not trigger row selection (`stopPropagation`). Falls back to `execCommand` on non-HTTPS connections.
+- Shareable URL with active filters — active filters (level, service, correlation, search, time) are
+  encoded into the URL hash on every filter change using `history.replaceState`. Format:
+  `#level=ERR&service=OrderApi&corr=abc123&q=payment&time=60`. Filters are restored from the hash
+  on page load before connecting to the hub — share a pre-filtered view with a colleague by copying
+  the browser URL. Hash is cleared when ❌ Clear all is clicked.
+
+---
+
 # Changelog
 
 ## [1.0.0] — Dashboard stable — 2026-10-18

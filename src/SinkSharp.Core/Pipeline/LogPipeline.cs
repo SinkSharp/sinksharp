@@ -10,16 +10,17 @@ namespace SinkSharp.Core.Pipeline;
 ///   1. Enrich   — add properties (correlation, env, PII mask)
 ///   2. Format   — render message template (uses cached tokens)
 ///   3. PII mask — mask rendered message
-///   4. Route    — fan out to all sinks
+///   4. Route    — fan out to sinks whose per-sink minimum level is satisfied
 ///   5. Pool     — return PooledLogEvent to pool after all sinks done
 /// </summary>
 public sealed class LogPipeline
 {
-    private readonly List<IEnricher> _enrichers;
-    private readonly List<ISink>     _sinks;
-    private readonly IFormatter      _formatter;
-    private readonly bool            _hasPiiMasking;
-    private readonly Task[]?         _taskBuffer; // pre-allocated for multi-sink
+    private readonly List<IEnricher>  _enrichers;
+    private readonly List<ISink>      _sinks;
+    private readonly LogLevel[]       _sinkLevels;   // parallel to _sinks; LogLevel.None = no guard
+    private readonly IFormatter       _formatter;
+    private readonly bool             _hasPiiMasking;
+    private readonly Task[]?          _taskBuffer;   // pre-allocated for multi-sink
 
     /// <summary>Creates a log pipeline with the specified enrichers, sinks, and formatter.</summary>
     public LogPipeline(
@@ -27,17 +28,39 @@ public sealed class LogPipeline
         IEnumerable<IEnricher> enrichers,
         IEnumerable<ISink>     sinks,
         IFormatter             formatter)
+        : this(minimumLevel, enrichers, sinks, sinkLevels: null, formatter)
+    { }
+
+    /// <summary>
+    /// Creates a log pipeline with per-sink minimum levels.
+    /// <paramref name="sinkLevels"/> is parallel to <paramref name="sinks"/>;
+    /// a null entry or <see cref="LogLevel.None"/> means "no per-sink guard — use global level".
+    /// </summary>
+    public LogPipeline(
+        LogLevel               minimumLevel,
+        IEnumerable<IEnricher> enrichers,
+        IEnumerable<ISink>     sinks,
+        LogLevel[]?            sinkLevels,
+        IFormatter             formatter)
     {
         _enrichers     = enrichers.ToList();
         _sinks         = sinks.ToList();
         _formatter     = formatter;
         _hasPiiMasking = _enrichers.Any(e => e is PiiMaskingEnricher);
 
+        // Build the per-sink level guard array (LogLevel.None = pass-through).
+        _sinkLevels = new LogLevel[_sinks.Count];
+        if (sinkLevels is not null)
+        {
+            for (var i = 0; i < _sinks.Count && i < sinkLevels.Length; i++)
+                _sinkLevels[i] = sinkLevels[i];
+        }
+
         if (_sinks.Count > 1)
             _taskBuffer = new Task[_sinks.Count];
     }
 
-    /// <summary>Runs the full pipeline: enrich → format → fan-out to all sinks.</summary>
+    /// <summary>Runs the full pipeline: enrich → format → fan-out to all eligible sinks.</summary>
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
         // 1. Enrich
@@ -52,18 +75,30 @@ public sealed class LogPipeline
         if (_hasPiiMasking && logEvent.RenderedMessage.Length > 0)
             logEvent.RenderedMessage = PiiMaskingEnricher.Mask(logEvent.RenderedMessage);
 
-        // 4. Route to sinks
+        // 4. Route to sinks — respect per-sink minimum level.
+        // LogLevel.None (6) is the sentinel for "no guard" — always pass through.
         switch (_sinks.Count)
         {
             case 0:
                 break;
+
             case 1:
-                await _sinks[0].EmitAsync(logEvent, ct);
+                if (Passes(logEvent.Level, _sinkLevels[0]))
+                    await _sinks[0].EmitAsync(logEvent, ct);
                 break;
+
             default:
+                // Build task list for sinks that pass their level guard.
+                var taskCount = 0;
                 for (var i = 0; i < _sinks.Count; i++)
-                    _taskBuffer![i] = _sinks[i].EmitAsync(logEvent, ct).AsTask();
-                await Task.WhenAll(_taskBuffer!);
+                {
+                    if (Passes(logEvent.Level, _sinkLevels[i]))
+                        _taskBuffer![taskCount++] = _sinks[i].EmitAsync(logEvent, ct).AsTask();
+                }
+                if (taskCount == 1)
+                    await _taskBuffer![0];
+                else if (taskCount > 1)
+                    await Task.WhenAll(_taskBuffer![..taskCount]);
                 break;
         }
 
@@ -71,6 +106,15 @@ public sealed class LogPipeline
         if (logEvent is PooledLogEvent pooled)
             pooled.ReturnToPool();
     }
+
+    /// <summary>
+    /// Returns true if <paramref name="eventLevel"/> satisfies the per-sink guard.
+    /// <see cref="LogLevel.None"/> is the sentinel for "no guard" — always passes.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(
+        System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool Passes(LogLevel eventLevel, LogLevel sinkLevel)
+        => sinkLevel == LogLevel.None || eventLevel >= sinkLevel;
 
     /// <summary>Flushes all sinks, ensuring any buffered data is written.</summary>
     public async ValueTask FlushAllAsync(CancellationToken ct = default)

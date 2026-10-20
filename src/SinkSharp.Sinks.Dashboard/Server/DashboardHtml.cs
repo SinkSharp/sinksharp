@@ -203,8 +203,12 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .d-grid{display:grid;grid-template-columns:110px 1fr;gap:3px 10px;margin-bottom:10px}
 .d-k{font-size:10.5px;color:var(--text2);align-self:start;padding-top:1px}
 .d-v{font-size:10.5px;color:var(--text);font-family:var(--mono);word-break:break-all;min-width:0}
+.d-v.corr-wrap{display:flex;align-items:center;gap:4px}
 .d-v.corr{color:var(--accent2);cursor:pointer;text-decoration:underline dotted}
 .d-v.corr:hover{color:var(--accent3)}
+.corr-copy{background:none;border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:11px;cursor:pointer;color:var(--text2);line-height:1.4}
+.corr-copy:hover{background:var(--hover-bg);color:var(--text)}
+.corr-copied{color:var(--ok)!important}
 .d-sect{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:600;margin:8px 0 4px}
 .prop-tbl{display:grid;grid-template-columns:130px 1fr;gap:0;width:100%}
 .prop-row{display:contents}
@@ -721,7 +725,7 @@ function selectRow(id) {
     const time  = new Date(e.timestamp).toISOString().replace('T',' ').slice(0,-1) + ' UTC';
     const svc   = (e.category || '').split('.').pop() || e.category || '—';
     const corr  = e.correlationId
-        ? `<span class="d-v corr" onclick="filterByCorr('${esc(e.correlationId)}')" title="Click to filter by this correlation ID">${esc(e.correlationId)}</span>`
+        ? `<span class="d-v corr-wrap"><span class="corr" onclick="filterByCorr('${esc(e.correlationId)}')" title="Click to filter by this correlation ID">${esc(e.correlationId)}</span><button class="corr-copy" onclick="copyCorrelationId(event,'${esc(e.correlationId)}')" title="Copy to clipboard">⧉</button></span>`
         : '<span class="d-v">—</span>';
 
     // ── Details tab ──
@@ -804,12 +808,14 @@ function setLevel(el, level) {
     el.classList.add('active');
     renderAll();
     updateSearchTags();
+    pushFilterState();
 }
 
 function applySearch() {
     searchTerm = document.getElementById('search-input').value.trim();
     renderAll();
     updateSearchTags();
+    pushFilterState();
 }
 
 function filterByCorr(corrId) {
@@ -817,6 +823,21 @@ function filterByCorr(corrId) {
     renderAll();
     updateSearchTags();
     updateFooter();
+    pushFilterState();
+}
+
+function copyCorrelationId(evt, corrId) {
+    evt.stopPropagation(); // don't trigger row selection
+    const btn = evt.currentTarget;
+    const text = corrId;
+    const doIt = () => {
+        btn.textContent = '✓';
+        btn.classList.add('corr-copied');
+        setTimeout(() => { btn.textContent = '⧉'; btn.classList.remove('corr-copied'); }, 1500);
+    };
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(doIt).catch(() => { fallbackCopy(text); doIt(); });
+    } else { fallbackCopy(text); doIt(); }
 }
 
 function filterBySvc(el, svc) {
@@ -827,6 +848,7 @@ function filterBySvc(el, svc) {
     renderAll();
     rebuildServiceList(); // re-render dynamic list with updated active state
     updateFooter();
+    pushFilterState();
 }
 
 function updateSearchTags() {
@@ -874,6 +896,7 @@ function clearAll() {
     const allSvcRow = document.querySelector('.svc-row');
     if (allSvcRow) allSvcRow.classList.add('active');
     updateCounts(); rebuildServiceList(); updateFooter();
+    history.replaceState(null, '', location.pathname + location.search);
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1015,6 +1038,58 @@ function setTimeFilter(el, mins) {
     if (el) el.classList.add('on');
     renderAll();
     updateFooter();
+    pushFilterState();
+}
+
+// ── Shareable URL with active filters (#2) ─────────────────────────────────
+// Format: #level=ERR&service=OrderApi&corr=abc123&q=payment&time=60
+function pushFilterState() {
+    const params = new URLSearchParams();
+    if (activeLevel)      params.set('level',   activeLevel);
+    if (activeSvc)        params.set('service',  activeSvc);
+    if (corrFilter)       params.set('corr',     corrFilter);
+    if (searchTerm)       params.set('q',        searchTerm);
+    if (timeFilterMins)   params.set('time',     String(timeFilterMins));
+    const hash = params.toString() ? '#' + params.toString() : location.pathname + location.search;
+    history.replaceState(null, '', params.toString() ? '#' + params.toString() : location.pathname + location.search);
+}
+
+function applyFiltersFromHash() {
+    const hash = location.hash.startsWith('#') ? location.hash.slice(1) : '';
+    if (!hash) return;
+    const params = new URLSearchParams(hash);
+
+    if (params.has('level')) {
+        const lv = params.get('level');
+        activeLevel = lv;
+        document.querySelectorAll('.sb-lf').forEach(el => {
+            el.classList.toggle('active', el.getAttribute('onclick').includes("'" + lv + "'") || (lv === '' && el.getAttribute('onclick').includes("''")));
+        });
+    }
+    if (params.has('service')) {
+        activeSvc = params.get('service');
+    }
+    if (params.has('corr')) {
+        corrFilter = params.get('corr');
+    }
+    if (params.has('q')) {
+        searchTerm = params.get('q');
+        const inp = document.getElementById('search-input');
+        if (inp) inp.value = searchTerm;
+    }
+    if (params.has('time')) {
+        const mins = parseInt(params.get('time'), 10);
+        timeFilterMins = isNaN(mins) ? 0 : mins;
+        document.querySelectorAll('.tf').forEach(btn => {
+            const m = parseInt(btn.getAttribute('onclick').match(/\d+/) || ['0'], 10);
+            btn.classList.toggle('on', m === timeFilterMins);
+        });
+    }
+    if (params.toString()) {
+        renderAll();
+        updateSearchTags();
+        updateFooter();
+    }
 }
 
 let isDark = true;
@@ -1029,6 +1104,7 @@ function toggleTheme() {
 // ══════════════════════════════════════════════════════════════════════
 // INIT
 // ══════════════════════════════════════════════════════════════════════
+applyFiltersFromHash();
 renderTokenUI();
 document.getElementById('log-list').addEventListener('scroll', function() {
     if (this.scrollTop === 0) {

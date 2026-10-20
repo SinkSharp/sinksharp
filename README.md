@@ -72,6 +72,12 @@ builder.Services.AddSinkSharp(options => options
     .WithPiiMasking()
     .WriteTo(new ColoredConsoleSink())
     .WriteTo(new RollingFileSink("logs/app.jsonl")));
+
+// One-line correlation middleware — ASP.NET Core Web API / Minimal API only.
+// Reads X-Correlation-Id header, generates if missing, sets CorrelationContext,
+// writes response header. Replaces the manual app.Use() block.
+// Worker Services and Console Apps: use CorrelationContext.Use(id) directly in your code.
+app.UseSinkSharp();
 ```
 
 ---
@@ -95,13 +101,15 @@ Mounts on your existing ASP.NET Core app at the same host and port. No extra pro
 - 📥 Export visible events as JSON
 - 🌙 Dark / light theme toggle
 - 🌐 Works with `UsePathBase()`, reverse proxy, Kubernetes ingress
+- 📋 Copy correlation ID to clipboard — ⧉ button in detail panel
+- 🔗 Shareable URL with filters — paste pre-filtered view to a colleague
 - 🔐 Auth: bearer JWT, shared token, IP allowlist, Basic auth
 
 ### Install
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.4
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.0
+dotnet add package SinkSharp.Core --version 1.0.5
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.1
 ```
 
 ### Option 1 — Single pod / local dev (Web API / Minimal API)
@@ -251,10 +259,16 @@ builder.Services.AddSinkSharp(options => options
     .WithPiiMasking()                             // email/phone/card masking
     .WithAzureContext()                           // region, resource group, pod
 
+    // HTTP context enrichers — ASP.NET Core Web API / Minimal API only
+    // (silently skip outside HTTP requests — background jobs, console apps are safe)
+    .WithRequestId(accessor)                      // RequestId from HttpContext.TraceIdentifier
+    .WithUserContext(accessor)                    // UserId, UserName, UserRole from ClaimsPrincipal
+
     // Sinks
     .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl"))
-    .WithDashboard(out dashSink)                  // real-time web dashboard
+    .WriteTo(new ColoredConsoleSink())            // no per-sink guard
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning) // Warning+ only
+    .WithDashboard(out dashSink, LogLevel.Information) // Information+ in dashboard
 );
 ```
 

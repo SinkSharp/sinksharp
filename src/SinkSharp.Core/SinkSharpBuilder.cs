@@ -30,6 +30,7 @@ public sealed class SinkSharpBuilder
 
     private readonly List<IEnricher>                    _enrichers      = [];
     private readonly List<ISink>                        _sinks          = [];
+    private readonly List<LogLevel>                     _sinkLevels     = [];  // parallel to _sinks
     private readonly Dictionary<string, LogLevel>       _categoryLevels = [];
     private IFormatter                                  _formatter      = new DefaultFormatter();
     private AsyncLogQueue?                              _sharedQueue;
@@ -72,6 +73,35 @@ public sealed class SinkSharpBuilder
     public SinkSharpBuilder WithPiiMasking()
         => AddEnricher(new PiiMaskingEnricher());
 
+    /// <summary>
+    /// Adds the <see cref="Enrichers.RequestIdEnricher"/> to stamp <c>RequestId</c>
+    /// from <see cref="Microsoft.AspNetCore.Http.HttpContext.TraceIdentifier"/> on every event.
+    /// Requires <c>IHttpContextAccessor</c> from DI —
+    /// call <c>builder.Services.AddHttpContextAccessor()</c> first.
+    /// </summary>
+    public SinkSharpBuilder WithRequestId(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new RequestIdEnricher(accessor));
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.UserContextEnricher"/> to stamp authenticated user identity
+    /// (<c>UserId</c>, <c>UserName</c>, <c>UserRole</c>) on every event.
+    /// Safe for anonymous endpoints — silently skips unauthenticated requests.
+    /// Requires <c>IHttpContextAccessor</c> from DI —
+    /// call <c>builder.Services.AddHttpContextAccessor()</c> first.
+    /// </summary>
+    public SinkSharpBuilder WithUserContext(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new UserContextEnricher(accessor));
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.UserContextEnricher"/> with custom claim types.
+    /// Each claim type is stamped as a property; unknown types use the claim type as the property name.
+    /// Safe for anonymous endpoints — silently skips unauthenticated requests.
+    /// </summary>
+    public SinkSharpBuilder WithUserContext(
+        Microsoft.AspNetCore.Http.IHttpContextAccessor accessor,
+        string[] claims)
+        => AddEnricher(new UserContextEnricher(accessor, claims));
+
     /// <summary>Adds a custom enricher to the pipeline.</summary>
     public SinkSharpBuilder WithEnricher(IEnricher enricher)
         => AddEnricher(enricher);
@@ -80,7 +110,29 @@ public sealed class SinkSharpBuilder
 
     /// <summary>Adds a sink to receive processed log events.</summary>
     public SinkSharpBuilder WriteTo(ISink sink)
-    { _sinks.Add(sink); return this; }
+    {
+        _sinks.Add(sink);
+        _sinkLevels.Add(LogLevel.None); // LogLevel.None = no per-sink guard
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a sink with its own minimum log level, independent of the global minimum.
+    /// Events below <paramref name="minLevel"/> are silently skipped for this sink only.
+    /// <example>
+    /// <code>
+    /// .WriteTo(new ColoredConsoleSink(), minLevel: LogLevel.Debug)
+    /// .WriteTo(new RollingFileSink("logs", "MyApp"), minLevel: LogLevel.Warning)
+    /// .WithDashboard(out dashSink, minLevel: LogLevel.Information)
+    /// </code>
+    /// </example>
+    /// </summary>
+    public SinkSharpBuilder WriteTo(ISink sink, LogLevel minLevel)
+    {
+        _sinks.Add(sink);
+        _sinkLevels.Add(minLevel);
+        return this;
+    }
 
     // ── Formatter ─────────────────────────────────────────────────────────
 
@@ -137,7 +189,7 @@ public sealed class SinkSharpBuilder
     private AsyncLogQueue GetOrCreateQueue()
     {
         if (_sharedQueue is not null) return _sharedQueue;
-        var pipeline = new LogPipeline(_minimumLevel, _enrichers, _sinks, _formatter);
+        var pipeline = new LogPipeline(_minimumLevel, _enrichers, _sinks, [.. _sinkLevels], _formatter);
         _sharedQueue = new AsyncLogQueue(pipeline, _queueCapacity);
         return _sharedQueue;
     }
