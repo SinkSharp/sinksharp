@@ -34,7 +34,7 @@ public sealed class DashboardServer : IAsyncDisposable
     private readonly SinkSharp.Core.Queue.AsyncLogQueue? _queue;
 
     /// <summary>Creates a standalone dashboard server on the given port.</summary>
-    /// <param name="sink">The <see cref="DashboardSink"/> from <see cref="DashboardExtensions.WithDashboard"/>.</param>
+    /// <param name="sink">The <see cref="DashboardSink"/> from <see cref="DashboardExtensions.WithDashboard(SinkSharp.Core.SinkSharpBuilder, out DashboardSink, int)"/>.</param>
     /// <param name="port">Port to listen on. Default: 5341.</param>
     /// <param name="queue">
     /// The <see cref="SinkSharp.Core.Queue.AsyncLogQueue"/> from the host — required for stats
@@ -70,7 +70,8 @@ public sealed class DashboardServer : IAsyncDisposable
         _app.MapGet("/stats", (DashboardSink s) => Results.Json(new DashboardStats
         {
             TotalEnqueued  = s.QueueStats?.TotalEnqueued  ?? 0,
-            TotalProcessed = s.QueueStats?.TotalProcessed ?? 0,
+            TotalProcessed  = s.QueueStats?.TotalProcessed ?? 0,
+            BufferCapacity  = _sink.Buffer.Capacity,
             TotalDropped   = s.QueueStats?.TotalDropped   ?? 0,
             PendingInQueue = s.QueueStats?.PendingCount   ?? 0,
             ErrorCount     = s.Buffer.ErrorCount,

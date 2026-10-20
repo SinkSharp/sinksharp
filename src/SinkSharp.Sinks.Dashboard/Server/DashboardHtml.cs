@@ -131,6 +131,9 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .srch-icon{color:var(--muted);flex-shrink:0}
 .srch-icon svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #search-input{background:none;border:none;outline:none;color:var(--text);font-size:11.5px;flex:1;font-family:var(--sans)}
+.regex-btn{background:none;border:1px solid var(--border);border-radius:3px;padding:0 5px;font-size:10px;font-family:var(--mono);cursor:pointer;color:var(--text2);line-height:1.6;margin-right:4px}
+.regex-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.regex-btn.invalid{border-color:var(--err);color:var(--err)}
 #search-input::placeholder{color:var(--muted)}
 .srch-tags{display:flex;gap:4px;align-items:center;flex-wrap:nowrap}
 .srch-tag{display:flex;align-items:center;gap:3px;padding:2px 6px;background:rgba(99,102,241,.13);border:1px solid rgba(99,102,241,.25);border-radius:3px;font-size:10px;color:var(--accent2);white-space:nowrap;cursor:default}
@@ -366,6 +369,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
         <div class="srch-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
         <input id="search-input" placeholder="Search message, service, correlation ID…"
                oninput="applySearch()"/>
+        <button id="regex-toggle" class="regex-btn" onclick="toggleRegex()" title="Toggle regex search (.*)" aria-label="Toggle regex">.*</button>
         <div class="srch-tags" id="srch-tags"></div>
       </div>
       <div id="time-filter">
@@ -559,6 +563,8 @@ let activeLevel  = '';
 let activeSvc    = '';
 let corrFilter   = '';
 let searchTerm   = '';
+let regexMode    = false;
+let compiledRegex = null;
 let pendingCount = 0;
 let activeDetailTab = 'tab-details';
 
@@ -585,8 +591,16 @@ conn.on('log', e => {
     }
 });
 
-conn.onreconnecting(() => setStatus('Reconnecting…', 'var(--wrn)'));
-conn.onreconnected(() => setStatus('Live', 'var(--inf)'));
+let _reconnectCount = 0;
+conn.onreconnecting(err => {
+    _reconnectCount++;
+    setStatus('Reconnecting (attempt ' + _reconnectCount + ')…', 'var(--wrn)');
+});
+conn.onreconnected(() => {
+    _reconnectCount = 0;
+    setStatus('Reconnected', 'var(--ok)');
+    setTimeout(() => setStatus('Live', 'var(--inf)'), 2000);
+});
 conn.onclose(err => {
     setStatus('Disconnected', 'var(--err)');
     if (err && (err.message?.includes('401') || err.message?.includes('Unauthorized'))) {
@@ -645,6 +659,10 @@ function matchesFilter(e) {
         if (ts < cutoff) return false;
     }
     if (searchTerm) {
+        if (compiledRegex) {
+            const haystack = (e.message||'') + ' ' + (e.service||'') + ' ' + (e.correlationId||'');
+            if (!compiledRegex.test(haystack)) return false;
+        } else {
         const q = searchTerm.toLowerCase();
         const msg = (e.message || e.renderedMessage || e.messageTemplate || '').toLowerCase();
         const cat = (e.category || '').toLowerCase();
@@ -813,9 +831,28 @@ function setLevel(el, level) {
 
 function applySearch() {
     searchTerm = document.getElementById('search-input').value.trim();
+    if (regexMode && searchTerm) {
+        try {
+            compiledRegex = new RegExp(searchTerm, 'i');
+            document.getElementById('search-input').style.borderColor = '';
+            document.getElementById('regex-toggle').classList.remove('invalid');
+        } catch (err) {
+            compiledRegex = null;
+            document.getElementById('regex-toggle').classList.add('invalid');
+        }
+    } else { compiledRegex = null; }
     renderAll();
     updateSearchTags();
     pushFilterState();
+}
+
+function toggleRegex() {
+    regexMode = !regexMode;
+    const btn = document.getElementById('regex-toggle');
+    btn.classList.toggle('active', regexMode);
+    btn.classList.remove('invalid');
+    compiledRegex = null;
+    applySearch();
 }
 
 function filterByCorr(corrId) {
@@ -967,6 +1004,23 @@ function exportLogs() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function exportCsv() {
+    const data = (filtered.length ? filtered : allEvents);
+    const esc  = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const rows = [['Timestamp','Level','Service','CorrelationId','Message'].map(esc).join(',')];
+    for (const e of data)
+        rows.push([e.timestamp, e.level, e.service, e.correlationId, e.message].map(esc).join(','));
+    const blob = new Blob([rows.join('\r\n')], {type:'text/csv'});
+    const a    = document.createElement('a');
+    const url  = URL.createObjectURL(blob);
+    a.href     = url;
+    a.download = `sinksharp-logs-${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // STATS POLLING
 // ══════════════════════════════════════════════════════════════════════
@@ -993,8 +1047,9 @@ async function pollStats() {
         document.getElementById('st-proc').textContent     = (d.totalProcessed ?? 0).toLocaleString();
         document.getElementById('st-q').textContent        = d.pendingInQueue  ?? 0;
         document.getElementById('st-drop').textContent     = d.totalDropped    ?? 0;
-        document.getElementById('st-buf').textContent      = allEvents.length + ' / 500';
-        document.getElementById('ft-buf').textContent      = allEvents.length + ' / 500';
+        const bufCap = d.bufferCapacity ?? 500;
+        document.getElementById('st-buf').textContent      = allEvents.length + ' / ' + bufCap;
+        document.getElementById('ft-buf').textContent      = allEvents.length + ' / ' + bufCap;
         const up = d.uptimeSeconds || 0;
         document.getElementById('stat-uptime').textContent = fmtUptime(up);
     } catch {}

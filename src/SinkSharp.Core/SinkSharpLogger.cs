@@ -14,22 +14,28 @@ namespace SinkSharp.Core;
 /// </summary>
 public sealed class SinkSharpLogger : ISinkSharpLogger
 {
-    private readonly string       _category;
-    private readonly AsyncLogQueue _queue;
-    private readonly LogLevel     _minimumLevel;
+    private readonly string                        _category;
+    private readonly AsyncLogQueue                  _queue;
+    private readonly LogLevel                      _minimumLevel;
+    private readonly SinkSharpLoggerFactory?        _factory;     // null for builder-direct loggers
+    private readonly List<Func<LogEvent, bool>>?   _filters;     // #12 — null = no filters
 
     private static readonly AsyncLocal<ConcurrentStack<(string Key, object? Value)>>
         _scopeStack = new();
 
-    // FIX 2: Empty array singleton — avoids allocation for zero-property log calls
+    // Empty array singleton — avoids allocation for zero-property log calls
     private static readonly object?[] _emptyProps = [];
 
     /// <summary>Creates a logger. Use <see cref="SinkSharpBuilder.BuildLogger"/> instead.</summary>
-    public SinkSharpLogger(string category, AsyncLogQueue queue, LogLevel minimumLevel)
+    public SinkSharpLogger(string category, AsyncLogQueue queue, LogLevel minimumLevel,
+        SinkSharpLoggerFactory? factory = null,
+        List<Func<LogEvent, bool>>? filters = null)
     {
         _category     = category;
         _queue        = queue;
         _minimumLevel = minimumLevel;
+        _factory      = factory;
+        _filters      = filters;
     }
 
     /// <inheritdoc/>
@@ -42,7 +48,13 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     }
 
     /// <inheritdoc/>
-    public bool IsEnabled(LogLevel logLevel) => logLevel >= _minimumLevel;
+    public bool IsEnabled(LogLevel logLevel)
+    {
+        // #11 — runtime override takes precedence over startup level
+        var runtimeLevel = SinkSharpLoggerFactory.GetGlobalLevel();
+        var effectiveMin = runtimeLevel == LogLevel.None ? _minimumLevel : runtimeLevel;
+        return logLevel >= effectiveMin;
+    }
 
     /// <inheritdoc/>
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
@@ -51,44 +63,73 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
         if (!IsEnabled(logLevel)) return;
         var message  = formatter(state, exception);
         var logEvent = BuildEvent(logLevel, message, exception, _emptyProps);
+        if (!PassesFilters(logEvent)) { ReturnToPool(logEvent); return; }
         _queue.Enqueue(logEvent);
     }
 
-    // ── ISinkSharpLogger overloads — FIX 2: avoid params array allocation ──
+    // ── ISinkSharpLogger overloads — avoid params array allocation ────────
 
     /// <summary>Log with no structured properties. Zero array allocation.</summary>
     public void Log(LogLevel level, string messageTemplate)
     {
         if (!IsEnabled(level)) return;
-        _queue.Enqueue(BuildEvent(level, messageTemplate, null, _emptyProps));
+        var e = BuildEvent(level, messageTemplate, null, _emptyProps);
+        if (!PassesFilters(e)) { ReturnToPool(e); return; }
+        _queue.Enqueue(e);
     }
 
     /// <summary>Log with one structured property. Zero array allocation.</summary>
     public void Log(LogLevel level, string messageTemplate, object? p0)
     {
         if (!IsEnabled(level)) return;
-        _queue.Enqueue(BuildEvent(level, messageTemplate, null, [p0]));
+        var e = BuildEvent(level, messageTemplate, null, [p0]);
+        if (!PassesFilters(e)) { ReturnToPool(e); return; }
+        _queue.Enqueue(e);
     }
 
     /// <summary>Log with two structured properties.</summary>
     public void Log(LogLevel level, string messageTemplate, object? p0, object? p1)
     {
         if (!IsEnabled(level)) return;
-        _queue.Enqueue(BuildEvent(level, messageTemplate, null, [p0, p1]));
+        var e = BuildEvent(level, messageTemplate, null, [p0, p1]);
+        if (!PassesFilters(e)) { ReturnToPool(e); return; }
+        _queue.Enqueue(e);
     }
 
     /// <summary>Log with three structured properties.</summary>
     public void Log(LogLevel level, string messageTemplate, object? p0, object? p1, object? p2)
     {
         if (!IsEnabled(level)) return;
-        _queue.Enqueue(BuildEvent(level, messageTemplate, null, [p0, p1, p2]));
+        var e = BuildEvent(level, messageTemplate, null, [p0, p1, p2]);
+        if (!PassesFilters(e)) { ReturnToPool(e); return; }
+        _queue.Enqueue(e);
     }
 
     /// <summary>Log with N structured properties (params — allocates array).</summary>
     public void Log(LogLevel level, string messageTemplate, params object[] properties)
     {
         if (!IsEnabled(level)) return;
-        _queue.Enqueue(BuildEvent(level, messageTemplate, null, properties));
+        var e = BuildEvent(level, messageTemplate, null, properties);
+        if (!PassesFilters(e)) { ReturnToPool(e); return; }
+        _queue.Enqueue(e);
+    }
+
+    // #12 — filter evaluation — runs on caller thread before enqueue
+    // Returns true if the event should proceed; false if it should be dropped.
+    // Dropped events are returned to the pool immediately — zero allocation.
+    [System.Runtime.CompilerServices.MethodImpl(
+        System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private bool PassesFilters(LogEvent e)
+    {
+        if (_filters is null) return true;
+        foreach (var filter in _filters)
+            if (!filter(e)) return false;
+        return true;
+    }
+
+    private static void ReturnToPool(LogEvent e)
+    {
+        if (e is PooledLogEvent pooled) pooled.ReturnToPool();
     }
 
     /// <inheritdoc/>

@@ -39,19 +39,45 @@ builder.Services.AddSinkSharp(options => options
 
 ```csharp
 builder.Services.AddSinkSharp(options => options
-    .WithCorrelationId()       // captures CorrelationId from AsyncLocal on caller thread
-    .WithPiiMasking()          // masks email, credit card, SSN, phone in all events
-    .WithEnvironment("MyApp", "Production")  // stamps AppName, Environment, MachineName
-    .WithAzureContext()        // stamps Azure App Service / AKS context
-    // HTTP context enrichers — Web API / Minimal API only.
-    // Silently skip when HttpContext is null (Worker Service, Console App, background jobs).
-    .WithRequestId(accessor)   // stamps RequestId from HttpContext.TraceIdentifier
-    .WithUserContext(accessor)  // stamps UserId, UserName, UserRole from ClaimsPrincipal (authenticated requests only)
-    .WriteTo(new ColoredConsoleSink()));
+    // All project types
+    .WithCorrelationId()                  // CorrelationId from AsyncLocal
+    .WithEnvironment("MyApp", "Prod")     // AppName, Environment, MachineName
+    .WithMachineName()                    // MachineName only (no app/env needed)
+    .WithPiiMasking()                     // email/card/SSN/phone masking
+    .WithAzureContext()                   // Azure App Service / AKS context
 
-// One-line correlation middleware — Web API / Minimal API only.
-// Worker Service / Console App: use CorrelationContext.Use(id) directly in your code.
+    // Web API / Minimal API only — silently skip outside HTTP requests
+    .WithRequestId(accessor)              // RequestId from HttpContext.TraceIdentifier
+    .WithUserContext(accessor)            // UserId, UserName, UserRole (authenticated only)
+    .WithRequestPath(accessor)            // HttpMethod + RequestPath
+    .WithElapsedTime(accessor)            // ElapsedMs since request start
+
+    // Structured filter — zero allocation for dropped events
+    .Filter(e => !e.MessageTemplate.Contains("health"))
+
+    // Conditional enrichment — enricher runs only when predicate is true
+    // Conditional enrichment — implement IEnricher and register with a predicate:
+    // .WithEnricher(new TimestampEnricher(), when: e => e.Level >= LogLevel.Warning)
+    // TimestampEnricher example: bag.AddOrUpdate("UtcTimestamp", DateTime.UtcNow.ToString("O"))
+
+    // Per-sink minimum level
+    .WriteTo(new ColoredConsoleSink(),    LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs", "MyApp"), LogLevel.Warning));
+
+// Web API / Minimal API only: X-Correlation-Id header + ElapsedTime stopwatch
+// Worker Service / Console App: use CorrelationContext.Use(id) per job/operation
 app.UseSinkSharp();
+
+// DI helpers for HTTP context enrichers
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSinkSharpRequestId();
+builder.Services.AddSinkSharpUserContext();
+builder.Services.AddSinkSharpRequestPath();
+builder.Services.AddSinkSharpElapsedTime();
+
+// Runtime level — no restart needed
+SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.Debug);  // enable debug temporarily
+SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None);   // restore startup level
 ```
 
 ---
@@ -84,11 +110,17 @@ Benchmarks run on .NET 9.0.20, Windows 11, 8-core machine.
 ## Release notes
 
 ### v1.0.5
-- Added `WithRequestId(accessor)` — stamps `RequestId` from `HttpContext.TraceIdentifier`
-- Added `WithUserContext(accessor)` — stamps `UserId`, `UserName`, `UserRole` from `ClaimsPrincipal`; safe for anonymous endpoints
-- Added `app.UseSinkSharp()` — one-line `X-Correlation-Id` middleware replacing the manual middleware block
-- Added `WriteTo(sink, minLevel)` — per-sink minimum log level independent of global minimum
-- Added `AddSinkSharpRequestId()` and `AddSinkSharpUserContext()` DI helpers
+- `WithMachineName()` — standalone machine/pod name enricher
+- `WithRequestId(accessor)` — stamps `RequestId` from `HttpContext.TraceIdentifier`
+- `WithUserContext(accessor)` — stamps `UserId`, `UserName`, `UserRole`; safe for anonymous endpoints
+- `WithRequestPath(accessor)` — stamps `HttpMethod` and `RequestPath`
+- `WithElapsedTime(accessor)` — stamps `ElapsedMs` since request start; needs `app.UseSinkSharp()`
+- `WriteTo(sink, minLevel)` — per-sink minimum log level independent of global minimum
+- `.Filter(predicate)` — drop events before enqueue; zero allocation for dropped events
+- `.WithEnricher(enricher, when: predicate)` — conditional enrichment by level or category
+- `SinkSharpLoggerFactory.SetGlobalLevel(level)` — runtime level change without restart
+- `app.UseSinkSharp()` — one-line middleware: X-Correlation-Id + ElapsedTime stopwatch
+- `AddSinkSharpRequestId()`, `AddSinkSharpUserContext()`, `AddSinkSharpRequestPath()`, `AddSinkSharpElapsedTime()` DI helpers
 
 ### v1.0.4
 - Fixed: `DisposeAsync()` is now idempotent — calling it multiple times no longer

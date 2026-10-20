@@ -29,9 +29,11 @@ public sealed class SinkSharpBuilder
     private int      _queueCapacity  = 50_000;
 
     private readonly List<IEnricher>                    _enrichers      = [];
+    private readonly List<Func<LogEvent, bool>?>        _enricherGuards = [];  // parallel; null = always run (#8)
     private readonly List<ISink>                        _sinks          = [];
     private readonly List<LogLevel>                     _sinkLevels     = [];  // parallel to _sinks
     private readonly Dictionary<string, LogLevel>       _categoryLevels = [];
+    private readonly List<Func<LogEvent, bool>>         _filters        = [];  // #12
     private IFormatter                                  _formatter      = new DefaultFormatter();
     private AsyncLogQueue?                              _sharedQueue;
 
@@ -102,9 +104,71 @@ public sealed class SinkSharpBuilder
         string[] claims)
         => AddEnricher(new UserContextEnricher(accessor, claims));
 
+    /// <summary>
+    /// Adds the <see cref="Enrichers.MachineNameEnricher"/> to stamp <c>MachineName</c>
+    /// on every log event. Use this when you want just the machine name without the
+    /// full <see cref="WithEnvironment"/> block. Works in all project types.
+    /// </summary>
+    public SinkSharpBuilder WithMachineName()
+        => AddEnricher(new MachineNameEnricher());
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.RequestPathEnricher"/> to stamp <c>HttpMethod</c>
+    /// and <c>RequestPath</c> on every log event.
+    /// Web API / Minimal API only — silently skips outside HTTP requests.
+    /// Requires <c>IHttpContextAccessor</c> from DI.
+    /// </summary>
+    public SinkSharpBuilder WithRequestPath(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new RequestPathEnricher(accessor));
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.ElapsedTimeEnricher"/> to stamp <c>ElapsedMs</c>
+    /// (milliseconds since request start) on every log event.
+    /// Requires <c>app.UseSinkSharp()</c> in the middleware pipeline to start the stopwatch.
+    /// Web API / Minimal API only — silently skips outside HTTP requests.
+    /// Requires <c>IHttpContextAccessor</c> from DI.
+    /// </summary>
+    public SinkSharpBuilder WithElapsedTime(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new ElapsedTimeEnricher(accessor));
+
     /// <summary>Adds a custom enricher to the pipeline.</summary>
     public SinkSharpBuilder WithEnricher(IEnricher enricher)
         => AddEnricher(enricher);
+
+    /// <summary>
+    /// Adds a custom enricher that only runs when <paramref name="when"/> returns true.
+    /// The predicate is evaluated on the drainer thread — useful for skipping expensive
+    /// enrichers for low-level events.
+    ///
+    /// <code>
+    /// .WithEnricher(new TimestampEnricher(), when: e => e.Level >= LogLevel.Warning)
+    /// .WithEnricher(new AzureEnricher(),     when: e => e.Category.StartsWith("MyApp"))
+    /// // TimestampEnricher: bag.AddOrUpdate("UtcTimestamp", DateTime.UtcNow.ToString("O"))
+    /// </code>
+    /// </summary>
+    public SinkSharpBuilder WithEnricher(IEnricher enricher, Func<LogEvent, bool> when)
+    {
+        _enrichers.Add(enricher);
+        _enricherGuards.Add(when);
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a structured event filter. Events for which <paramref name="predicate"/> returns
+    /// <c>false</c> are dropped before enqueue — zero allocation for dropped events.
+    /// Multiple filters are AND-ed: an event must pass all filters to be enqueued.
+    ///
+    /// <code>
+    /// .Filter(e => !e.MessageTemplate.Contains("health"))   // drop health check noise
+    /// .Filter(e => e.Level >= LogLevel.Warning ||
+    ///              e.Category.StartsWith("MyApp"))           // composite condition
+    /// </code>
+    /// </summary>
+    public SinkSharpBuilder Filter(Func<LogEvent, bool> predicate)
+    {
+        _filters.Add(predicate);
+        return this;
+    }
 
     // ── Sinks ──────────────────────────────────────────────────────────────
 
@@ -150,16 +214,23 @@ public sealed class SinkSharpBuilder
     {
         var queue   = GetOrCreateQueue();
         var level   = ResolveLevelForCategory(category);
-        return new SinkSharpLogger(category, queue, level);
+        var filters = _filters.Count > 0
+            ? new List<Func<LogEvent, bool>>([.. _filters])
+            : (List<Func<LogEvent, bool>>?)null;
+        return new SinkSharpLogger(category, queue, level, filters: filters);
     }
+
     /// <summary>
-    /// 
+    /// Builds a <see cref="SinkSharpLoggerFactory"/> for use with ASP.NET Core DI
+    /// (<c>builder.Services.AddSinkSharp()</c>).
     /// </summary>
-    /// <returns></returns>
     public SinkSharpLoggerFactory BuildLoggerFactory()
     {
-        var queue = GetOrCreateQueue();
-        return new SinkSharpLoggerFactory(queue, _minimumLevel, _categoryLevels);
+        var queue   = GetOrCreateQueue();
+        var filters = _filters.Count > 0
+            ? new List<Func<LogEvent, bool>>([.. _filters])
+            : (List<Func<LogEvent, bool>>?)null;
+        return new SinkSharpLoggerFactory(queue, _minimumLevel, _categoryLevels, filters);
     }
 
     /// <summary>Returns the shared queue, building it if not yet created.</summary>
@@ -189,11 +260,20 @@ public sealed class SinkSharpBuilder
     private AsyncLogQueue GetOrCreateQueue()
     {
         if (_sharedQueue is not null) return _sharedQueue;
-        var pipeline = new LogPipeline(_minimumLevel, _enrichers, _sinks, [.. _sinkLevels], _formatter);
+        var guards   = _enricherGuards.Any(g => g is not null)
+            ? new List<Func<LogEvent, bool>?>([.. _enricherGuards])
+            : (List<Func<LogEvent, bool>?>?)null;
+        var pipeline = new LogPipeline(
+            _minimumLevel, _enrichers, _sinks,
+            [.. _sinkLevels], _formatter, guards);
         _sharedQueue = new AsyncLogQueue(pipeline, _queueCapacity);
         return _sharedQueue;
     }
 
     private SinkSharpBuilder AddEnricher(IEnricher e)
-    { _enrichers.Add(e); return this; }
+    {
+        _enrichers.Add(e);
+        _enricherGuards.Add(null); // null = no guard — always run
+        return this;
+    }
 }

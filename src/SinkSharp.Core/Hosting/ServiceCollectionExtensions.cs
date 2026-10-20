@@ -93,6 +93,33 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Registers the <see cref="Enrichers.RequestPathEnricher"/> into the DI container.
+    /// Stamps <c>HttpMethod</c> and <c>RequestPath</c> on every log event.
+    /// Requires <c>IHttpContextAccessor</c> — call <c>builder.Services.AddHttpContextAccessor()</c> first.
+    /// Web API / Minimal API only — silently skips outside HTTP requests.
+    /// </summary>
+    public static IServiceCollection AddSinkSharpRequestPath(this IServiceCollection services)
+    {
+        services.AddSingleton<RequestPathEnricher>(sp =>
+            new RequestPathEnricher(sp.GetRequiredService<IHttpContextAccessor>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the <see cref="Enrichers.ElapsedTimeEnricher"/> into the DI container.
+    /// Stamps <c>ElapsedMs</c> (milliseconds since request start) on every log event.
+    /// Requires <c>app.UseSinkSharp()</c> in the middleware pipeline to start the stopwatch.
+    /// Requires <c>IHttpContextAccessor</c> — call <c>builder.Services.AddHttpContextAccessor()</c> first.
+    /// Web API / Minimal API only — silently skips outside HTTP requests.
+    /// </summary>
+    public static IServiceCollection AddSinkSharpElapsedTime(this IServiceCollection services)
+    {
+        services.AddSingleton<ElapsedTimeEnricher>(sp =>
+            new ElapsedTimeEnricher(sp.GetRequiredService<IHttpContextAccessor>()));
+        return services;
+    }
+
+    /// <summary>
     /// Registers SinkSharp AND its IHealthCheck in one call.
     ///
     ///   builder.Services.AddSinkSharpWithHealth(options => options

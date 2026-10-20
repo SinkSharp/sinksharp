@@ -169,6 +169,10 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 - Works with `UsePathBase()`, reverse proxy, Kubernetes ingress
 - Copy correlation ID to clipboard — ⧉ button in detail panel, 1.5s confirmation
 - Shareable URL with active filters — filters encoded in URL hash, restored on page load
+- Regex search toggle — `.*` button switches between plain text and RegExp search
+- Buffer capacity in stats bar — shows actual configured capacity, not hardcoded 500
+- CSV export alongside JSON — Export button offers JSON and CSV formats
+- Reconnect indicator — topbar shows `Reconnecting (attempt N)…` and flashes `Reconnected`
 - JWT expiry warning — 60s before expiry, token bar reappears
 
 ---
@@ -190,6 +194,16 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 - Shareable URL with active filters — active level, service, correlation, search, and time filters
   are encoded into the URL hash via `history.replaceState`. Filters restore on page load before
   hub connection. Share a pre-filtered view by copying the browser URL. Hash clears on "Clear all".
+- Regex search toggle — `.*` button next to search input. When active, the search string is compiled
+  as a `RegExp` and matched against message, service, and correlation ID. Invalid regex falls back
+  to plain text silently and shows a red border on the input.
+- Buffer capacity in stats bar — `BUFFER 124 / 500` now reads the actual configured capacity from
+  the server stats endpoint (`bufferCapacity` field in the stats JSON). Reflects the `bufferSize`
+  parameter passed to `WithDashboard(out sink, bufferSize: N)`.
+- CSV export alongside JSON — Export dropdown now offers JSON (existing) and CSV.
+  Format: `Timestamp,Level,Service,CorrelationId,Message` with proper quoting. Pure client-side.
+- Reconnect indicator with retry count — topbar shows `Reconnecting (attempt N)…` during automatic
+  SignalR reconnect, then flashes `Reconnected` for 2 seconds before returning to `Live`.
 - Core dependency updated to 1.0.5
 
 ### v1.0.0 (stable)

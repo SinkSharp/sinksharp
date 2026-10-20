@@ -11,7 +11,7 @@ namespace SinkSharp.Sinks.Dashboard;
 
 /// <summary>
 /// Sink that broadcasts log events to the real-time dashboard via SignalR.
-/// Register via <see cref="DashboardExtensions.WithDashboard"/> and mount
+/// Register via <see cref="DashboardExtensions.WithDashboard(SinkSharp.Core.SinkSharpBuilder, out DashboardSink, int)"/> and mount
 /// via <see cref="DashboardMiddlewareExtensions.UseSinkSharpDashboard"/>.
 /// </summary>
 public sealed class DashboardSink : ISink

@@ -21,6 +21,9 @@ public sealed class LogBuffer
     /// <param name="capacity">Maximum number of events to retain. Oldest are dropped when exceeded.</param>
     public LogBuffer(int capacity) => _capacity = capacity;
 
+    /// <summary>Maximum number of events this buffer retains.</summary>
+    public int Capacity => _capacity;
+
     /// <summary>Number of Error/Critical events in the buffer.</summary>
     public int ErrorCount => _errorCount;
 

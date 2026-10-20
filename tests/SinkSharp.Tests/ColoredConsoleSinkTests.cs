@@ -70,7 +70,7 @@ public sealed class ColoredConsoleSinkTests
     {
         var sink = new ColoredConsoleSink(showFullCategory: true);
         var ev   = new LogEvent(LogLevel.Information, "msg", [], null,
-            "Dfr.Asset360.LaborStateMachine.WebService.Controllers.FinanceController");
+            "MyCompany.MyApp.Infrastructure.Messaging.Controllers.NotificationController");
         await sink.EmitAsync(ev);
     }
 

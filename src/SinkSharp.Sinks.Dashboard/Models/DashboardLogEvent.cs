@@ -92,6 +92,9 @@ public sealed class DashboardStats
     /// <summary>Information-level events in the recent buffer.</summary>
     public int  InfoCount      { get; init; }
 
+    /// <summary>Maximum capacity of the recent event buffer (configured via bufferSize in WithDashboard).</summary>
+    public int  BufferCapacity { get; init; }
+
     /// <summary>Seconds since the dashboard server started.</summary>
     public long UptimeSeconds  { get; init; }
 }

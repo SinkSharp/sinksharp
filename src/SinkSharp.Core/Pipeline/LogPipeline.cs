@@ -15,38 +15,41 @@ namespace SinkSharp.Core.Pipeline;
 /// </summary>
 public sealed class LogPipeline
 {
-    private readonly List<IEnricher>  _enrichers;
-    private readonly List<ISink>      _sinks;
-    private readonly LogLevel[]       _sinkLevels;   // parallel to _sinks; LogLevel.None = no guard
-    private readonly IFormatter       _formatter;
-    private readonly bool             _hasPiiMasking;
-    private readonly Task[]?          _taskBuffer;   // pre-allocated for multi-sink
+    private readonly List<IEnricher>              _enrichers;
+    private readonly List<Func<LogEvent, bool>?>? _enricherGuards; // parallel to _enrichers; null entry = always run (#8)
+    private readonly List<ISink>                  _sinks;
+    private readonly LogLevel[]                   _sinkLevels;     // parallel to _sinks; LogLevel.None = no guard
+    private readonly IFormatter                   _formatter;
+    private readonly bool                         _hasPiiMasking;
+    private readonly Task[]?                      _taskBuffer;     // pre-allocated for multi-sink
 
     /// <summary>Creates a log pipeline with the specified enrichers, sinks, and formatter.</summary>
-    public LogPipeline(
-        LogLevel               minimumLevel, // kept for API compat
-        IEnumerable<IEnricher> enrichers,
-        IEnumerable<ISink>     sinks,
-        IFormatter             formatter)
-        : this(minimumLevel, enrichers, sinks, sinkLevels: null, formatter)
-    { }
-
-    /// <summary>
-    /// Creates a log pipeline with per-sink minimum levels.
-    /// <paramref name="sinkLevels"/> is parallel to <paramref name="sinks"/>;
-    /// a null entry or <see cref="LogLevel.None"/> means "no per-sink guard — use global level".
-    /// </summary>
     public LogPipeline(
         LogLevel               minimumLevel,
         IEnumerable<IEnricher> enrichers,
         IEnumerable<ISink>     sinks,
-        LogLevel[]?            sinkLevels,
         IFormatter             formatter)
+        : this(minimumLevel, enrichers, sinks, sinkLevels: null, formatter, enricherGuards: null)
+    { }
+
+    /// <summary>
+    /// Creates a log pipeline with per-sink minimum levels and optional conditional enrichers.
+    /// <paramref name="sinkLevels"/> is parallel to <paramref name="sinks"/>.
+    /// <paramref name="enricherGuards"/> is parallel to <paramref name="enrichers"/>; null entry = always run.
+    /// </summary>
+    public LogPipeline(
+        LogLevel                       minimumLevel,
+        IEnumerable<IEnricher>         enrichers,
+        IEnumerable<ISink>             sinks,
+        LogLevel[]?                    sinkLevels,
+        IFormatter                     formatter,
+        List<Func<LogEvent, bool>?>?   enricherGuards = null)
     {
-        _enrichers     = enrichers.ToList();
-        _sinks         = sinks.ToList();
-        _formatter     = formatter;
-        _hasPiiMasking = _enrichers.Any(e => e is PiiMaskingEnricher);
+        _enrichers      = enrichers.ToList();
+        _enricherGuards = enricherGuards;
+        _sinks          = sinks.ToList();
+        _formatter      = formatter;
+        _hasPiiMasking  = _enrichers.Any(e => e is PiiMaskingEnricher);
 
         // Build the per-sink level guard array (LogLevel.None = pass-through).
         _sinkLevels = new LogLevel[_sinks.Count];
@@ -63,10 +66,15 @@ public sealed class LogPipeline
     /// <summary>Runs the full pipeline: enrich → format → fan-out to all eligible sinks.</summary>
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
-        // 1. Enrich
+        // 1. Enrich — respects per-enricher conditional guard (#8)
         var bag = new PropertyBag(logEvent);
-        foreach (var enricher in _enrichers)
-            enricher.Enrich(logEvent, bag);
+        for (var i = 0; i < _enrichers.Count; i++)
+        {
+            // null guard = always run; non-null = only run when predicate returns true
+            var guard = _enricherGuards?[i];
+            if (guard is null || guard(logEvent))
+                _enrichers[i].Enrich(logEvent, bag);
+        }
 
         // 2. Format — uses cached tokens, zero parse cost
         logEvent.RenderedMessage = _formatter.Format(logEvent);
