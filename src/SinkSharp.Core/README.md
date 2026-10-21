@@ -5,6 +5,10 @@ Fast structured logging pipeline for .NET 9.
 [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Core.svg)](https://www.nuget.org/packages/SinkSharp.Core)
 
 ---
+## Dashboard UI
+
+<img width="1917" height="905" alt="SinkSharp_Dashboard" src="https://github.com/user-attachments/assets/3e9438c1-b5c9-4ca8-b025-6872b3ccad12" />
+
 
 ## Installation
 

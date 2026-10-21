@@ -16,28 +16,21 @@
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
 v1.0.6 — New features
-• AddSinkSharpRequestId()   — stamps RequestId on every HTTP request event
-• AddSinkSharpUserContext() — stamps UserId, UserName, UserRole (authenticated requests only; skips anonymous)
-• AddSinkSharpRequestPath() — stamps HttpMethod + RequestPath on every HTTP request event
-• AddSinkSharpElapsedTime() — stamps ElapsedMs (milliseconds since request start) on every HTTP request event
-• All four helpers require builder.Services.AddHttpContextAccessor() and app.UseSinkSharp()
-• app.UseSinkSharp() now also starts the request stopwatch used by AddSinkSharpElapsedTime()
+• AddSinkSharpRequestId()   — stamps RequestId from HttpContext.TraceIdentifier
+• AddSinkSharpUserContext() — stamps UserId, UserName, UserRole (authenticated requests only)
+• AddSinkSharpRequestPath() — stamps HttpMethod + RequestPath
+• AddSinkSharpElapsedTime() — stamps ElapsedMs since request start (requires app.UseSinkSharp())
+• All four require builder.Services.AddHttpContextAccessor()
 v1.0.5 — New features
-• WriteTo(sink, minLevel) — per-sink minimum level; WithDashboard(out sink, minLevel)
-• WithMachineName() — standalone MachineName enricher, zero runtime cost
-• WithRequestId(), WithUserContext(), WithRequestPath(), WithElapsedTime() — HTTP context enrichers
-• .Filter(predicate) — drop events before enqueue; zero allocation for dropped events
+• WriteTo(sink, minLevel) — per-sink minimum level
+• WithMachineName() — standalone MachineName enricher
+• .Filter(predicate) — drop events before enqueue, zero allocation
 • .WithEnricher(enricher, when: predicate) — conditional enrichment
 • SetGlobalLevel() / GetGlobalLevel() — runtime level change without restart
-• app.UseSinkSharp() — one-line X-Correlation-Id middleware
-v1.0.4 — Bug fixes
-• DisposeAsync() is now idempotent
-• Phone PII regex correctly matches (555) 123-4567
+• app.UseSinkSharp() — X-Correlation-Id middleware + ElapsedTime stopwatch
+v1.0.4 — Bug fixes: DisposeAsync idempotent, phone PII regex corrected
 v1.0.1 — Bug fix: email PII regex corrected
-v1.0.0 — Initial release
-• Striped async channel queue, MessageTemplate caching, object pool
-• PII masking, correlation ID, per-category log levels
-• MEL ILogger compatible
+v1.0.0 — Initial release: async channel queue, MEL ILogger, PII masking, correlation ID
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>

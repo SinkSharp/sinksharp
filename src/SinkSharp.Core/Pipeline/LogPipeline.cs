@@ -23,6 +23,11 @@ public sealed class LogPipeline
     private readonly bool                         _hasPiiMasking;
     private readonly Task[]?                      _taskBuffer;     // pre-allocated for multi-sink
 
+    // Volatile count — written once at startup by RegisterEnricher, read every event on drainer thread.
+    // No lock needed on the read path: list is append-only at startup, never mutated during logging.
+    // volatile ensures drainer thread sees the latest count without a memory barrier on every read.
+    private volatile int _enricherCount;
+
     /// <summary>Creates a log pipeline with the specified enrichers, sinks, and formatter.</summary>
     public LogPipeline(
         LogLevel               minimumLevel,
@@ -50,6 +55,7 @@ public sealed class LogPipeline
         _sinks          = sinks.ToList();
         _formatter      = formatter;
         _hasPiiMasking  = _enrichers.Any(e => e is PiiMaskingEnricher);
+        _enricherCount  = _enrichers.Count;
 
         // Build the per-sink level guard array (LogLevel.None = pass-through).
         _sinkLevels = new LogLevel[_sinks.Count];
@@ -67,11 +73,13 @@ public sealed class LogPipeline
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
         // 1. Enrich — respects per-enricher conditional guard (#8)
-        // Lock briefly to snapshot count — avoids torn reads if RegisterEnricher is called
-        // concurrently. The List itself is not reallocated so index access after snapshot is safe.
-        int enricherCount;
-        lock (_enrichers) { enricherCount = _enrichers.Count; }
+        // _enricherCount is volatile — written once at startup by RegisterEnricher,
+        // read here on the drainer thread with no lock. The list is append-only at
+        // startup and never mutated during logging, so no synchronisation is needed
+        // on the read path. This eliminates the lock contention that appeared at 8+
+        // threads in benchmarks.
         var bag = new PropertyBag(logEvent);
+        var enricherCount = _enricherCount;
         for (var i = 0; i < enricherCount; i++)
         {
             var guard = _enricherGuards?[i];
@@ -127,11 +135,15 @@ public sealed class LogPipeline
     /// </summary>
     public void RegisterEnricher(IEnricher enricher, Func<LogEvent, bool>? when = null)
     {
+        // Lock only on write — startup only, never called during logging.
+        // After adding, update the volatile count so the drainer thread sees the new enricher
+        // on its next event without needing a lock on its read path.
         lock (_enrichers)
         {
             _enrichers.Add(enricher);
             if (_enricherGuards is not null)
                 _enricherGuards.Add(when);
+            _enricherCount = _enrichers.Count; // volatile write — drainer sees it immediately
         }
     }
 

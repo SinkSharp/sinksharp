@@ -138,26 +138,43 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     }
 
     /// <summary>
-    /// Graceful drain — complete all stripe writers, wait for drainers,
-    /// flush sinks. Idempotent. Safe to call from multiple threads.
+    /// Graceful drain — complete all stripe writers, wait for drainers to
+    /// finish processing every queued event, then flush sinks.
+    /// Idempotent. Safe to call from multiple threads.
+    ///
+    /// Design note: we complete writers FIRST so ReadAllAsync in each drainer
+    /// sees the completion signal and exits its loop once the channel is empty.
+    /// We then await the drainer tasks directly — no WaitAsync/timeout race.
+    /// A separate hard-timeout Task.Delay is raced against the drain so we
+    /// never hang indefinitely, but we do NOT abandon the drainer tasks early:
+    /// if the timeout fires we cancel the internal CTS which causes the drainers
+    /// to exit their ReadAllAsync loops gracefully via OperationCanceledException,
+    /// ensuring _totalProcessed converges and no task is orphaned.
     /// </summary>
     public async ValueTask DrainAndStopAsync(TimeSpan timeout = default)
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
-        if (timeout == default) timeout = TimeSpan.FromSeconds(5);
+        if (timeout == default) timeout = TimeSpan.FromSeconds(30);
 
-        // Complete all writers
+        // 1. Complete all writers — ReadAllAsync in each drainer will exit
+        //    once the channel is empty and TryComplete() has been called.
         foreach (var stripe in _stripes)
             stripe.Writer.TryComplete();
         _criticalChannel.Writer.TryComplete();
 
-        using var cts = new CancellationTokenSource(timeout);
-        try
+        // 2. Wait for all drainers to finish, with a hard timeout.
+        //    If the timeout fires, cancel the internal CTS so drainers exit
+        //    their ReadAllAsync loops (OperationCanceledException is swallowed
+        //    inside DrainAsync) rather than being abandoned mid-batch.
+        var drainAll = Task.WhenAll(_drainers);
+        if (await Task.WhenAny(drainAll, Task.Delay(timeout)) != drainAll)
         {
-            await Task.WhenAll(_drainers).WaitAsync(cts.Token);
+            // Timeout — signal drainers to stop, then wait for them to exit
+            _cts.Cancel();
+            try { await drainAll; } catch { /* drainers exited via cancellation */ }
         }
-        catch (OperationCanceledException) { /* best-effort drain */ }
 
+        // 3. Final sink flush
         await _pipeline.FlushAllAsync();
     }
 
@@ -176,20 +193,29 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     {
         var batch = new List<LogEvent>(64);
 
-        await foreach (var logEvent in reader.ReadAllAsync(ct))
+        try
         {
-            batch.Add(logEvent);
-
-            // Drain everything buffered before hitting the pipeline
-            while (batch.Count < 64 && reader.TryRead(out var next))
-                batch.Add(next);
-
-            foreach (var ev in batch)
+            await foreach (var logEvent in reader.ReadAllAsync(ct))
             {
-                await _pipeline.ProcessAsync(ev, ct);
-                Interlocked.Increment(ref _totalProcessed);
+                batch.Add(logEvent);
+
+                // Drain everything buffered before hitting the pipeline
+                while (batch.Count < 64 && reader.TryRead(out var next))
+                    batch.Add(next);
+
+                foreach (var ev in batch)
+                {
+                    await _pipeline.ProcessAsync(ev, ct);
+                    Interlocked.Increment(ref _totalProcessed);
+                }
+                batch.Clear();
             }
-            batch.Clear();
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancellation from DrainAndStopAsync timeout — exit cleanly.
+            // Any items still in the batch at this point are abandoned,
+            // which is the correct behaviour under a hard timeout.
         }
     }
 }

@@ -1,5 +1,4 @@
 using BenchmarkDotNet.Attributes;
-using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
 using BenchmarkDotNet.Engines;
@@ -8,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using SinkSharp.Core;
 using SinkSharp.Core.Abstractions;
 using SinkSharp.Core.Queue;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace SinkSharp.Benchmarks;
@@ -15,17 +15,14 @@ namespace SinkSharp.Benchmarks;
 /// <summary>
 /// End-to-end durability benchmark — proves Enqueued == Processed with zero drops.
 ///
-/// Two variants:
-///   A. NullSink  — proves the queue/drain pipeline works correctly at speed
-///   B. CPU-bound sink — controlled delay using SpinWait (avoids Windows 15.6ms
-///      timer resolution problem that made Task.Delay(1) actually sleep ~15ms)
+/// After the BenchmarkDotNet timing table, a separate VERIFICATION SUMMARY is
+/// printed to console showing the exact counters for every benchmark case:
 ///
-/// ROOT CAUSE OF PREVIOUS TIMEOUT:
-///   Task.Delay(1) on Windows fires every ~15.6ms (default timer resolution)
-///   32,000 events × 15.6ms ÷ 8 stripes = ~62s → exceeded 60s timeout
-///   SpinWait-based delay is accurate to microseconds, not OS timer ticks.
+///   === E2E VERIFICATION SUMMARY ===
+///   A_NullSink   | Prod=1  | Expected=1000  | Enqueued=1000  | Processed=1000  | Dropped=0 | Verified=True  | 193,798/s
+///   ...
 ///
-/// The key output is Verified=True, Dropped=0 on every row.
+/// If any case shows Verified=False or Dropped>0 the benchmark throws immediately.
 /// </summary>
 [Config(typeof(E2EConfig))]
 public class EndToEndDurabilityBenchmark
@@ -36,24 +33,60 @@ public class EndToEndDurabilityBenchmark
     private const int LogsPerProducer = 1_000;
     private const int QueueCapacity   = 200_000;
 
+    // Stores results keyed by "MethodName|Producers" — written by RunE2E,
+    // read by [GlobalCleanup] to print the verification summary.
+    private static readonly ConcurrentDictionary<string, E2EResult> _results = new();
+
     // ── A: NullSink — queue/drain correctness, max throughput ─────────────
     [Benchmark(Description = "A: NullSink — proves Enqueued==Processed", Baseline = true)]
     public async Task<E2EResult> A_NullSink()
-        => await RunE2E(new NullSink(), TimeSpan.FromSeconds(30));
+        => await RunE2E(nameof(A_NullSink), new NullSink(), TimeSpan.FromSeconds(30));
 
     // ── B: 500µs CPU-bound — proves striped drain parallelism ──────────────
     [Benchmark(Description = "B: 500µs CPU-bound sink — proves parallel drain")]
     public async Task<E2EResult> B_SpinWait500()
-        => await RunE2E(new SpinWaitSink(microseconds: 500), TimeSpan.FromSeconds(60));
+        => await RunE2E(nameof(B_SpinWait500), new SpinWaitSink(microseconds: 500), TimeSpan.FromSeconds(60));
 
-    // ── C: 1ms accurate delay — closes the Task.Delay anomaly ─────────────
-    // Uses SpinWait at 1000µs = true 1ms, not Windows-timer 15.6ms
-    // Expected: 32K events × 1ms ÷ 8 stripes = ~4s — well within timeout
+    // ── C: 1ms accurate delay — final acceptance test ─────────────────────
     [Benchmark(Description = "C: 1ms accurate sink — final acceptance test")]
     public async Task<E2EResult> C_SpinWait1ms()
-        => await RunE2E(new SpinWaitSink(microseconds: 1_000), TimeSpan.FromSeconds(120));
+        => await RunE2E(nameof(C_SpinWait1ms), new SpinWaitSink(microseconds: 1_000), TimeSpan.FromSeconds(120));
 
-    private async Task<E2EResult> RunE2E(ISink sink, TimeSpan timeout)
+    /// <summary>
+    /// Prints the verification summary after all benchmarks complete.
+    /// This fires once after all iterations of all methods for all Producers values.
+    /// The summary shows the last result per (method, producers) combination —
+    /// confirming Dropped=0 and Verified=True across the board.
+    /// </summary>
+    [GlobalCleanup]
+    public void PrintVerificationSummary()
+    {
+        Console.WriteLine();
+        Console.WriteLine("╔══════════════════════════════════════════════════════════════════════════════════════╗");
+        Console.WriteLine("║                        E2E VERIFICATION SUMMARY                                     ║");
+        Console.WriteLine("║  Every row must show: Dropped=0  Verified=True  Processed==Expected                 ║");
+        Console.WriteLine("╠══════════════════════════════════════════════════════════════════════════════════════╣");
+
+        var allPassed = true;
+        foreach (var key in _results.Keys.OrderBy(k => k))
+        {
+            var r      = _results[key];
+            var status = r.Verified ? "✅ PASS" : "❌ FAIL";
+            if (!r.Verified) allPassed = false;
+            Console.WriteLine(
+                $"║  {key,-30} | Exp={r.Expected,6} Enq={r.Enqueued,6} Proc={r.Processed,6} " +
+                $"Drop={r.Dropped} {status} {r.LogsPerSec,10:N0}/s  ║");
+        }
+
+        Console.WriteLine("╠══════════════════════════════════════════════════════════════════════════════════════╣");
+        Console.WriteLine(allPassed
+            ? "║  OVERALL: ✅ ALL PASSED — Zero event loss confirmed across all benchmark cases      ║"
+            : "║  OVERALL: ❌ FAILURES DETECTED — See rows above                                     ║");
+        Console.WriteLine("╚══════════════════════════════════════════════════════════════════════════════════════╝");
+        Console.WriteLine();
+    }
+
+    private async Task<E2EResult> RunE2E(string methodName, ISink sink, TimeSpan timeout)
     {
         var builder = SinkSharpBuilder.Create()
             .MinimumLevel(LogLevel.Information)
@@ -80,24 +113,43 @@ public class EndToEndDurabilityBenchmark
         await Task.WhenAll(tasks);
         var enqueueMs = sw.Elapsed.TotalMilliseconds;
 
-        // Phase 2 — wait for FULL drain
+        // Phase 2 — wait for full drain
         await queue.DrainAndStopAsync(timeout);
         var totalMs = sw.Elapsed.TotalMilliseconds;
 
-        return new E2EResult
+        var expected  = Producers * LogsPerProducer;
+        var enqueued  = queue.TotalEnqueued;
+        var processed = queue.TotalProcessed;
+        var dropped   = queue.TotalDropped;
+        var verified  = dropped == 0 && processed == enqueued && processed == expected;
+
+        var result = new E2EResult
         {
             Producers  = Producers,
-            Expected   = Producers * LogsPerProducer,
-            Enqueued   = queue.TotalEnqueued,
-            Processed  = queue.TotalProcessed,
-            Dropped    = queue.TotalDropped,
+            Expected   = expected,
+            Enqueued   = enqueued,
+            Processed  = processed,
+            Dropped    = dropped,
             EnqueueMs  = enqueueMs,
             DrainMs    = totalMs - enqueueMs,
             TotalMs    = totalMs,
-            LogsPerSec = (long)((Producers * LogsPerProducer) / (totalMs / 1000.0)),
-            Verified   = queue.TotalDropped == 0 &&
-                         queue.TotalProcessed == queue.TotalEnqueued,
+            LogsPerSec = (long)(expected / (totalMs / 1000.0)),
+            Verified   = verified,
         };
+
+        // Store for [GlobalCleanup] verification summary — overwrite with latest iteration
+        _results[$"{methodName}|{Producers}"] = result;
+
+        // Hard assertion — benchmark iteration fails immediately if delivery is not exact.
+        // This makes zero-loss verifiable: if this benchmark completes without throwing,
+        // every event was processed exactly once.
+        if (!verified)
+            throw new InvalidOperationException(
+                $"E2E FAILED — Expected={expected} Enqueued={enqueued} " +
+                $"Processed={processed} Dropped={dropped}. " +
+                $"Every event must be processed exactly once.");
+
+        return result;
     }
 
     private sealed class E2EConfig : ManualConfig
@@ -110,7 +162,8 @@ public class EndToEndDurabilityBenchmark
                 .WithIterationCount(10)
                 .WithInvocationCount(1)
                 .WithUnrollFactor(1));
-            AddColumn(StatisticColumn.Max);
+
+            AddColumn(BenchmarkDotNet.Columns.StatisticColumn.Max);
             AddDiagnoser(MemoryDiagnoser.Default);
         }
     }
@@ -145,19 +198,15 @@ public sealed class E2EResult
 /// </summary>
 internal sealed class SpinWaitSink : ISink
 {
-    private readonly long _ticks; // Stopwatch ticks for the delay
+    private readonly long _ticks;
 
     public string Name => "SpinWait";
 
     public SpinWaitSink(int microseconds)
-    {
-        _ticks = (long)(Stopwatch.Frequency * microseconds / 1_000_000.0);
-    }
+        => _ticks = (long)(Stopwatch.Frequency * microseconds / 1_000_000.0);
 
     public ValueTask EmitAsync(LogEvent e, CancellationToken ct = default)
     {
-        // Busy-wait for accurate sub-millisecond delay
-        // Safe on background drainer threads — not on caller threads
         var end = Stopwatch.GetTimestamp() + _ticks;
         while (Stopwatch.GetTimestamp() < end)
             Thread.SpinWait(10);

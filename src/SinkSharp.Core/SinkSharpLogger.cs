@@ -26,7 +26,10 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     // which is not visible on the background drainer thread.
     // Plain Action<LogEvent> — no HTTP dependency in Core; the caller closes over the accessor.
     private static readonly List<Action<LogEvent>> _callerCaptures = [];
-    private static bool _hasCallerCaptures;
+    // volatile int — written once at startup by RegisterCallerCapture, read on every
+    // caller thread in BuildEvent(). No lock on the read path — list is append-only
+    // at startup, never mutated during logging. Eliminates hot-path lock contention.
+    private static volatile int _captureCount;
 
     private static readonly AsyncLocal<ConcurrentStack<(string Key, object? Value)>>
         _scopeStack = new();
@@ -159,10 +162,13 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     /// </summary>
     internal static void RegisterCallerCapture(Action<LogEvent> capture)
     {
+        // Lock only on write — startup only, never called during logging.
+        // volatile write to _captureCount ensures caller threads see the new capture
+        // on their next BuildEvent() call without needing a lock.
         lock (_callerCaptures)
         {
             _callerCaptures.Add(capture);
-            _hasCallerCaptures = true;
+            _captureCount = _callerCaptures.Count; // volatile write
         }
     }
 
@@ -180,13 +186,10 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
         // Run caller-thread captures — HttpContext-dependent values captured here
         // before the event goes to the queue. IHttpContextAccessor.HttpContext uses
         // AsyncLocal and is null on the drainer thread.
-        if (_hasCallerCaptures)
-        {
-            int count;
-            lock (_callerCaptures) { count = _callerCaptures.Count; }
-            for (var i = 0; i < count; i++)
-                _callerCaptures[i](logEvent);
-        }
+        // _captureCount is volatile — no lock needed on the read path.
+        var captureCount = _captureCount;
+        for (var i = 0; i < captureCount; i++)
+            _callerCaptures[i](logEvent);
 
         if (_scopeStack.Value is { IsEmpty: false } stack)
             foreach (var (key, value) in stack)

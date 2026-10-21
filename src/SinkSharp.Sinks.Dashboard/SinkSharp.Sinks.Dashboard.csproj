@@ -3,7 +3,7 @@
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.Dashboard</PackageId>
     <Version>1.0.3</Version>
-    <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at the same host and port — no extra process, no extra port. Free alternative to Seq ($500/yr). Copy correlation ID to clipboard, shareable URL with active filters, per-sink minimum level support.</Description>
+    <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at the same host and port — no extra process, no extra port, no separate log viewer licence required. Features: real-time SignalR streaming, 500-event circular buffer replay, level and service filters, full-text and regex search, correlation ID copy to clipboard, shareable URL with active filters, JSON and CSV export, reconnect indicator, per-sink minimum level, 6 authentication modes, Redis multi-pod backplane.</Description>
     <PackageTags>logging sinksharp dashboard signalr realtime dotnet9 seq-alternative</PackageTags>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
