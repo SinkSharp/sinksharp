@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SinkSharp.Sinks.Dashboard;
 using SinkSharp.Sinks.Dashboard.Hubs;
 using SinkSharp.Sinks.Dashboard.Models;
 using SinkSharp.Sinks.Dashboard.Server;
@@ -62,6 +63,8 @@ public sealed class DashboardServer : IAsyncDisposable
         builder.Services.AddSignalR();
         builder.Services.AddSingleton(_sink.Buffer);
         builder.Services.AddSingleton(_sink);
+        // DashboardTokenStore is required by LogHub — null = open access (no token auth)
+        builder.Services.AddSingleton(new DashboardTokenStore(null));
 
         _app = builder.Build();
 
@@ -80,10 +83,12 @@ public sealed class DashboardServer : IAsyncDisposable
             UptimeSeconds  = s.UptimeSeconds,
         }));
 
-        // Standalone server — paths are relative (no prefix)
+        // Standalone server — paths are relative (no prefix), no auth configured
         _app.MapGet("/", () =>
             Results.Content(
-                DashboardHtml.Content.Replace("__SINKSHARP_PATH__", ""),
+                DashboardHtml.Content
+                    .Replace("__SINKSHARP_PATH__", "")
+                    .Replace("__AUTH_MODE__", "none"),
                 "text/html"));
 
         var hubCtx = _app.Services.GetRequiredService<IHubContext<LogHub>>();

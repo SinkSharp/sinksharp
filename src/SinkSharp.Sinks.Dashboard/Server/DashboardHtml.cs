@@ -360,7 +360,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     </div>
 
     <div class="sb-foot">
-      <div class="sb-ver" id="sb-ver">v1.0.5</div>
+      <div class="sb-ver" id="sb-ver">v1.0.6</div>
     </div>
   </div>
 
@@ -437,7 +437,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <span class="ft-item">Showing: <b id="ft-show">0</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v1.0.5 · Dashboard v1.0.3</span>
+  <span class="ft-item right">SinkSharp v1.0.6 · Dashboard v1.0.3</span>
 </div>
 
 <script>
