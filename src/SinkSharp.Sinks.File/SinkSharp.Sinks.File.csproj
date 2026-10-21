@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.File</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Description>Rolling daily JSONL file sink for SinkSharp. Compact Log Event Format (CLEF) compatible. Errors flush immediately; Info/Debug buffered for throughput.</Description>
     <PackageTags>logging sinksharp file sink jsonl clef rolling structured-logging dotnet9</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,13 +15,12 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
-v1.0.0 — Compatible with SinkSharp.Core 1.0.5
-• Gains per-sink minimum level: WriteTo(new RollingFileSink("logs", "MyApp"), minLevel: LogLevel.Warning)
-• Rolling daily JSONL output — one file per day, midnight UTC rollover
+v1.0.1 — Bug fix
+• Log events now appear on disk immediately — every write is flushed to disk; previously Info/Debug/Warning events were buffered and only visible after Error/Critical or app stop
+v1.0.0 — Initial release
+• Rolling daily JSONL output — logs/appname-yyyy-MM-dd.jsonl
 • Immediate flush for Error / Critical events
-• Cached JsonSerializerOptions — zero overhead per serialisation
-• Pre-sized property dictionary — zero resize per event
-• CLEF-compatible output
+• CLEF-compatible structured output
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>

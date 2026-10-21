@@ -67,10 +67,13 @@ public sealed class LogPipeline
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
         // 1. Enrich — respects per-enricher conditional guard (#8)
+        // Lock briefly to snapshot count — avoids torn reads if RegisterEnricher is called
+        // concurrently. The List itself is not reallocated so index access after snapshot is safe.
+        int enricherCount;
+        lock (_enrichers) { enricherCount = _enrichers.Count; }
         var bag = new PropertyBag(logEvent);
-        for (var i = 0; i < _enrichers.Count; i++)
+        for (var i = 0; i < enricherCount; i++)
         {
-            // null guard = always run; non-null = only run when predicate returns true
             var guard = _enricherGuards?[i];
             if (guard is null || guard(logEvent))
                 _enrichers[i].Enrich(logEvent, bag);
@@ -114,6 +117,34 @@ public sealed class LogPipeline
         if (logEvent is PooledLogEvent pooled)
             pooled.ReturnToPool();
     }
+
+    /// <summary>
+    /// Adds an enricher to the pipeline after construction.
+    /// Thread-safe — uses a lock so drainer thread never sees a partial list.
+    /// For HTTP context enrichers (RequestId, ElapsedMs, RequestPath, UserContext)
+    /// use <see cref="RegisterHttpContextEnricher"/> instead — those must capture
+    /// on the caller thread, not the drainer thread.
+    /// </summary>
+    public void RegisterEnricher(IEnricher enricher, Func<LogEvent, bool>? when = null)
+    {
+        lock (_enrichers)
+        {
+            _enrichers.Add(enricher);
+            if (_enricherGuards is not null)
+                _enricherGuards.Add(when);
+        }
+    }
+
+    /// <summary>
+    /// Registers a caller-thread capture for HTTP context values (RequestId, ElapsedMs,
+    /// RequestPath, UserContext etc.). The <paramref name="capture"/> delegate runs on
+    /// the HTTP request thread inside <c>BuildEvent</c> — before the event is enqueued —
+    /// so it can safely read <c>IHttpContextAccessor.HttpContext</c> which uses AsyncLocal
+    /// and is null on the background drainer thread.
+    /// The accessor is closed over in the lambda; Core has no HTTP dependency.
+    /// </summary>
+    public static void RegisterHttpContextEnricher(Action<LogEvent> capture)
+        => SinkSharpLogger.RegisterCallerCapture(capture);
 
     /// <summary>
     /// Returns true if <paramref name="eventLevel"/> satisfies the per-sink guard.

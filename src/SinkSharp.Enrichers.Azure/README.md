@@ -70,9 +70,12 @@ dotnet run
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.4 |
+| SinkSharp.Core | 1.0.6 |
 
 ## Release notes
+
+### v1.0.0 (compatible with Core 1.0.5)
+- No code changes — dependency updated to SinkSharp.Core 1.0.5
 
 ### v1.0.0
 - Reads Azure env vars once at startup — zero cost per log event

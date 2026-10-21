@@ -9,7 +9,7 @@ Rolling daily JSONL file sink for [SinkSharp](https://www.nuget.org/packages/Sin
 
 ```bash
 dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.File
+dotnet add package SinkSharp.Sinks.File --version 1.0.1
 ```
 
 ## Usage
@@ -39,10 +39,17 @@ builder.Services.AddSinkSharp(options => options
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.4 |
+| SinkSharp.Core | 1.0.6 |
 | System.Text.Json | 9.0.0 |
 
 ## Release notes
+
+### v1.0.1
+- Log events now appear on disk immediately — every write is flushed; no more waiting for Error/Critical or app stop
+
+### v1.0.0
+- No code changes — dependency updated to SinkSharp.Core 1.0.5
+- Gains per-sink minimum level support via `WriteTo(new RollingFileSink("logs", "MyApp"), minLevel: LogLevel.Warning)`
 
 ### v1.0.0
 - Rolling daily JSONL output

@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.Dashboard</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.0.3</Version>
     <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at the same host and port — no extra process, no extra port. Free alternative to Seq ($500/yr). Copy correlation ID to clipboard, shareable URL with active filters, per-sink minimum level support.</Description>
     <PackageTags>logging sinksharp dashboard signalr realtime dotnet9 seq-alternative</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,23 +15,30 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.0.3 — Bug fixes + improvements
+• Dashboard page now loads correctly — JS syntax error in search function fixed
+• Footer and sidebar version labels now show correct version numbers
+• Export button correctly shows JSON and CSV options
+• CSV export now includes all enriched properties (RequestId, ElapsedMs, RequestPath etc.) as additional columns, not just the base 5 columns
+v1.0.2 — Bug fix
+• Dashboard page JS syntax error fixed; Export button split into JSON and CSV
 v1.0.1 — New features
-• Copy correlation ID to clipboard — ⧉ button in detail panel; 1.5s confirmation
-• Shareable URL with active filters — level/service/corr/search/time encoded in URL hash; restores on page load
-• WithDashboard(out sink, minLevel) — per-sink minimum level for the dashboard
+• Copy correlation ID to clipboard — ⧉ button in detail panel with 1.5s confirmation
+• Shareable URL with active filters — filters encoded in URL hash, restored on page load
+• WithDashboard(out sink, minLevel) — per-sink minimum level for dashboard
 • Regex search toggle — .* button switches between plain text and RegExp search
-• Buffer capacity in stats bar — shows actual configured capacity from server stats
-• CSV export alongside JSON — Export dropdown offers JSON and CSV formats
-• Reconnect indicator — topbar shows Reconnecting (attempt N)... and flashes Reconnected
+• Buffer capacity in stats bar — shows actual configured capacity from server
+• CSV export alongside JSON export
+• Reconnect indicator — shows retry count during SignalR reconnect
 v1.0.0 — Stable release
 • Real-time SignalR WebSocket streaming
 • 500-event circular buffer replayed on connect
 • Level filter, service filter, full-text search, time filter
 • Properties tab, Stack trace tab, Details tab
 • Export JSON, dark/light theme, auto-scroll, pause/resume
-• Bearer JWT, shared token, IP allowlist, Basic auth, role check, custom policy
+• Bearer JWT, shared token, IP allowlist, Basic auth, role check — 6 auth modes
 • Redis multi-pod backplane support
-• JWT expiry detection — token bar reappears 60s before expiry
+• JWT expiry detection
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>

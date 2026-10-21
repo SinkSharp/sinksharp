@@ -45,6 +45,13 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     private long _totalDropped;
 
     /// <summary>Total events enqueued since startup.</summary>
+    /// <summary>
+    /// The log pipeline. Use <see cref="LogPipeline.RegisterEnricher"/> to add enrichers
+    /// after the pipeline is built — for example after <c>app.Build()</c> when
+    /// <c>IHttpContextAccessor</c> is available from the DI container.
+    /// </summary>
+    public LogPipeline Pipeline => _pipeline;
+
     public long TotalEnqueued  => Interlocked.Read(ref _totalEnqueued);
     /// <summary>Total events successfully processed through all sinks.</summary>
     public long TotalProcessed => Interlocked.Read(ref _totalProcessed);

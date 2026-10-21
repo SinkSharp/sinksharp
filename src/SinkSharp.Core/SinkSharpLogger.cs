@@ -20,6 +20,14 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     private readonly SinkSharpLoggerFactory?        _factory;     // null for builder-direct loggers
     private readonly List<Func<LogEvent, bool>>?   _filters;     // #12 — null = no filters
 
+    // Caller-thread captures — run in BuildEvent() before the event goes to the queue.
+    // Used for HttpContext-dependent values (RequestId, ElapsedMs, RequestPath, UserContext)
+    // that must be read on the caller thread because IHttpContextAccessor uses AsyncLocal
+    // which is not visible on the background drainer thread.
+    // Plain Action<LogEvent> — no HTTP dependency in Core; the caller closes over the accessor.
+    private static readonly List<Action<LogEvent>> _callerCaptures = [];
+    private static bool _hasCallerCaptures;
+
     private static readonly AsyncLocal<ConcurrentStack<(string Key, object? Value)>>
         _scopeStack = new();
 
@@ -143,17 +151,42 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
         return new PropertyDisposable(GetStack().Count - 1);
     }
 
+    /// <summary>
+    /// Registers a delegate that captures values from <see cref="IHttpContextAccessor"/>
+    /// on the caller thread during <c>BuildEvent</c> before the event is enqueued.
+    /// The capture delegate closes over whatever context it needs (e.g. IHttpContextAccessor).
+    /// Core has no HTTP dependency — callers supply a plain <see cref="Action{LogEvent}"/>.
+    /// </summary>
+    internal static void RegisterCallerCapture(Action<LogEvent> capture)
+    {
+        lock (_callerCaptures)
+        {
+            _callerCaptures.Add(capture);
+            _hasCallerCaptures = true;
+        }
+    }
+
     private LogEvent BuildEvent(LogLevel level, string template,
         Exception? ex, object?[] props)
     {
         // Rent from pool — reuses objects to reduce allocation pressure
         var logEvent = LogEventPool.Shared.Rent(level, template, props, ex, _category);
 
-        // Capture CorrelationId HERE on the caller thread while AsyncLocal is still in scope.
-        // The drainer thread runs on a different thread pool thread and cannot see AsyncLocal values.
+        // Capture CorrelationId on the caller thread while AsyncLocal is still in scope.
         var corrId = CorrelationContext.Current;
         if (corrId is not null)
             logEvent.Properties["CorrelationId"] = corrId;
+
+        // Run caller-thread captures — HttpContext-dependent values captured here
+        // before the event goes to the queue. IHttpContextAccessor.HttpContext uses
+        // AsyncLocal and is null on the drainer thread.
+        if (_hasCallerCaptures)
+        {
+            int count;
+            lock (_callerCaptures) { count = _callerCaptures.Count; }
+            for (var i = 0; i < count; i++)
+                _callerCaptures[i](logEvent);
+        }
 
         if (_scopeStack.Value is { IsEmpty: false } stack)
             foreach (var (key, value) in stack)

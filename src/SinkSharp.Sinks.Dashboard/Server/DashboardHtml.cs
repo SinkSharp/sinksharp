@@ -265,7 +265,11 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     </button>
     <button class="tb-btn" onclick="exportLogs()" title="Export visible logs as JSON" style="color:var(--accent2);border-color:rgba(99,102,241,.35)">
       <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      Export
+      JSON
+    </button>
+    <button class="tb-btn" onclick="exportCsv()" title="Export visible logs as CSV" style="color:var(--accent2);border-color:rgba(99,102,241,.35)">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      CSV
     </button>
     <button class="tb-btn" id="btn-token-clear" onclick="clearToken()" style="display:none" title="Clear token">
       🔑 Token ✕
@@ -356,7 +360,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     </div>
 
     <div class="sb-foot">
-      <div class="sb-ver" id="sb-ver">v1.0.5-preview</div>
+      <div class="sb-ver" id="sb-ver">v1.0.5</div>
     </div>
   </div>
 
@@ -433,7 +437,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <span class="ft-item">Showing: <b id="ft-show">0</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v1.0.4 · Dashboard v1.0.0</span>
+  <span class="ft-item right">SinkSharp v1.0.5 · Dashboard v1.0.3</span>
 </div>
 
 <script>
@@ -663,10 +667,11 @@ function matchesFilter(e) {
             const haystack = (e.message||'') + ' ' + (e.service||'') + ' ' + (e.correlationId||'');
             if (!compiledRegex.test(haystack)) return false;
         } else {
-        const q = searchTerm.toLowerCase();
-        const msg = (e.message || e.renderedMessage || e.messageTemplate || '').toLowerCase();
-        const cat = (e.category || '').toLowerCase();
-        if (!msg.includes(q) && !cat.includes(q) && !(e.correlationId||'').toLowerCase().includes(q)) return false;
+            const q = searchTerm.toLowerCase();
+            const msg = (e.message || e.renderedMessage || e.messageTemplate || '').toLowerCase();
+            const cat = (e.category || '').toLowerCase();
+            if (!msg.includes(q) && !cat.includes(q) && !(e.correlationId||'').toLowerCase().includes(q)) return false;
+        }
     }
     return true;
 }
@@ -760,6 +765,7 @@ function selectRow(id) {
       <span class="d-k">Service</span><span class="d-v">${esc(svc)}</span>
       <span class="d-k">Category</span><span class="d-v" style="font-size:10px">${esc(e.category||'—')}</span>
       <span class="d-k">Correlation ID</span>${corr}
+      ${e.properties?.ElapsedMs != null ? `<span class="d-k">Elapsed</span><span class="d-v">${esc(String(e.properties.ElapsedMs))} ms</span>` : ''}
       <span class="d-k">Event ID</span><span class="d-v">#${esc(e.id||'—')}</span>
     </div>`;
 
@@ -1007,9 +1013,47 @@ function exportLogs() {
 function exportCsv() {
     const data = (filtered.length ? filtered : allEvents);
     const esc  = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const rows = [['Timestamp','Level','Service','CorrelationId','Message'].map(esc).join(',')];
+
+    // Fixed base columns always present
+    const BASE_COLS = ['Timestamp','Level','Category','CorrelationId','Message'];
+    // BASE_COLS → event field names
+    const BASE_FIELDS = {
+        Timestamp:     e => e.timestamp,
+        Level:         e => e.level,
+        Category:      e => e.category || e.service,
+        CorrelationId: e => e.correlationId,
+        Message:       e => e.message || e.renderedMessage || e.messageTemplate,
+    };
+
+    // Collect all extra property keys across visible events (e.g. RequestId, ElapsedMs, UserId)
+    // Skip keys already covered by base columns, internal event fields, or Kestrel noise
+    const SKIP = new Set([
+        // internal event object fields
+        'timestamp','level','service','category','correlationId','message',
+        'renderedMessage','messageTemplate','levelShort','levelNum',
+        'exception','stackTrace','id','properties',
+        // property names that map to base columns — avoids duplicate columns
+        'CorrelationId','Message','Level',
+        // Kestrel / ASP.NET Core internal connection properties — noise, not user data
+        'TransportConnectionId','ConnectionId',
+    ]);
+    const extraKeys = new Set();
     for (const e of data)
-        rows.push([e.timestamp, e.level, e.service, e.correlationId, e.message].map(esc).join(','));
+        if (e.properties)
+            for (const k of Object.keys(e.properties))
+                if (!SKIP.has(k)) extraKeys.add(k);
+
+    const allCols   = [...BASE_COLS, ...extraKeys];
+    const headerRow = allCols.map(esc).join(',');
+
+    const rows = [headerRow];
+    for (const e of data) {
+        const cells = BASE_COLS.map(col => esc(BASE_FIELDS[col](e)));
+        for (const k of extraKeys)
+            cells.push(esc(e.properties?.[k]));
+        rows.push(cells.join(','));
+    }
+
     const blob = new Blob([rows.join('\r\n')], {type:'text/csv'});
     const a    = document.createElement('a');
     const url  = URL.createObjectURL(blob);

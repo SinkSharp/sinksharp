@@ -60,9 +60,13 @@ new ColoredConsoleSink(
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.1 |
+| SinkSharp.Core | 1.0.6 |
 
 ## Release notes
+
+### v1.0.1 (compatible with Core 1.0.5)
+- No code changes — dependency updated to SinkSharp.Core 1.0.5
+- Gains per-sink minimum level support via `WriteTo(new ColoredConsoleSink(), minLevel: LogLevel.Warning)`
 
 ### v1.0.1
 - Added `showFullCategory` parameter — show full namespace like Serilog `{SourceContext}`

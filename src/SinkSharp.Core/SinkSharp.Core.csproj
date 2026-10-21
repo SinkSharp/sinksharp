@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.0.5</Version>
+    <Version>1.0.6</Version>
     <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp correlation requestid usercontext middleware</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,24 +15,29 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.0.6 — New features
+• AddSinkSharpRequestId()   — stamps RequestId on every HTTP request event
+• AddSinkSharpUserContext() — stamps UserId, UserName, UserRole (authenticated requests only; skips anonymous)
+• AddSinkSharpRequestPath() — stamps HttpMethod + RequestPath on every HTTP request event
+• AddSinkSharpElapsedTime() — stamps ElapsedMs (milliseconds since request start) on every HTTP request event
+• All four helpers require builder.Services.AddHttpContextAccessor() and app.UseSinkSharp()
+• app.UseSinkSharp() now also starts the request stopwatch used by AddSinkSharpElapsedTime()
 v1.0.5 — New features
-• app.UseSinkSharp() — one-line middleware: X-Correlation-Id lifecycle + ElapsedTime stopwatch
-• WriteTo(sink, minLevel) — per-sink minimum log level independent of global minimum
-• WithDashboard(out sink, minLevel) — per-sink level for dashboard sink
+• WriteTo(sink, minLevel) — per-sink minimum level; WithDashboard(out sink, minLevel)
 • WithMachineName() — standalone MachineName enricher, zero runtime cost
-• WithRequestId(accessor) — stamps RequestId from HttpContext.TraceIdentifier (Web API only)
-• WithUserContext(accessor) — stamps UserId, UserName, UserRole; safe for anonymous endpoints (Web API only)
-• WithRequestPath(accessor) — stamps HttpMethod + RequestPath (Web API only)
-• WithElapsedTime(accessor) — stamps ElapsedMs since request start; needs app.UseSinkSharp() (Web API only)
-• .Filter(predicate) — drop events before enqueue; zero allocation for dropped events; all project types
-• .WithEnricher(enricher, when: predicate) — conditional enrichment; enricher skipped when predicate is false
-• SinkSharpLoggerFactory.SetGlobalLevel(level) — change minimum level at runtime, no restart needed
-• AddSinkSharpRequestId() / AddSinkSharpUserContext() / AddSinkSharpRequestPath() / AddSinkSharpElapsedTime() DI helpers
+• WithRequestId(), WithUserContext(), WithRequestPath(), WithElapsedTime() — HTTP context enrichers
+• .Filter(predicate) — drop events before enqueue; zero allocation for dropped events
+• .WithEnricher(enricher, when: predicate) — conditional enrichment
+• SetGlobalLevel() / GetGlobalLevel() — runtime level change without restart
+• app.UseSinkSharp() — one-line X-Correlation-Id middleware
 v1.0.4 — Bug fixes
-• DisposeAsync() is now idempotent — no ObjectDisposedException on second call
-• Phone regex uses lookbehind/lookahead — correctly matches (555) 123-4567
-v1.0.1 — Bug fix: email regex corrected
-v1.0.0 — Initial release: striped async queue, MessageTemplate caching, object pool, PII masking, correlation ID, MEL compatible
+• DisposeAsync() is now idempotent
+• Phone PII regex correctly matches (555) 123-4567
+v1.0.1 — Bug fix: email PII regex corrected
+v1.0.0 — Initial release
+• Striped async channel queue, MessageTemplate caching, object pool
+• PII masking, correlation ID, per-category log levels
+• MEL ILogger compatible
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>

@@ -44,10 +44,9 @@ public sealed class RollingFileSink : ISink, IAsyncDisposable
         {
             await EnsureWriterAsync();
             await _writer!.WriteLineAsync(Serialize(logEvent).AsMemory(), ct);
-
-            // Flush errors immediately — never buffer critical events
-            if (logEvent.Level >= Microsoft.Extensions.Logging.LogLevel.Error)
-                await _writer.FlushAsync(ct);
+            // Always flush — log events must be visible on disk immediately.
+            // The drainer thread is async so this never blocks callers.
+            await _writer.FlushAsync(ct);
         }
         finally { _semaphore.Release(); }
     }

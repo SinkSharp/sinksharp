@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.5
+dotnet add package SinkSharp.Core --version 1.0.6
 ```
 
 ---
@@ -46,7 +46,6 @@ builder.Services.AddSinkSharp(options => options
     .WithPiiMasking()                     // email/card/SSN/phone masking
     .WithAzureContext()                   // Azure App Service / AKS context
 
-    // Web API / Minimal API only — silently skip outside HTTP requests
     .WithRequestId(accessor)              // RequestId from HttpContext.TraceIdentifier
     .WithUserContext(accessor)            // UserId, UserName, UserRole (authenticated only)
     .WithRequestPath(accessor)            // HttpMethod + RequestPath
@@ -108,6 +107,12 @@ Benchmarks run on .NET 9.0.20, Windows 11, 8-core machine.
 ---
 
 ## Release notes
+
+### v1.0.6
+- `AddSinkSharpRequestId()` — stamps `RequestId` on every HTTP request event
+- `AddSinkSharpUserContext()` — stamps `UserId`, `UserName`, `UserRole` (authenticated only)
+- `AddSinkSharpRequestPath()` — stamps `HttpMethod` + `RequestPath`
+- `AddSinkSharpElapsedTime()` — stamps `ElapsedMs` since request start (requires `app.UseSinkSharp()`)
 
 ### v1.0.5
 - `WithMachineName()` — standalone machine/pod name enricher

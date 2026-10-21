@@ -41,6 +41,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ILoggerFactory>(factory);
         services.AddSingleton<AsyncLogQueue>(queue);
         services.AddHostedService<SinkSharpHostedService>();
+        // Wires HTTP context enrichers as caller-thread captures after the container is built.
+        services.AddHostedService<SinkSharpEnricherStartupService>();
 
         return services;
     }

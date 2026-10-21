@@ -188,6 +188,21 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 
 ## Release notes
 
+### v1.0.3
+- Fixed JS SyntaxError (`Unexpected end of input`) — `matchesFilter()` had mismatched braces
+  introduced by the regex search feature; dashboard page failed to load entirely
+- Fixed footer version — was hardcoded `SinkSharp v1.0.4 · Dashboard v1.0.0`; now `v1.0.5 · v1.0.3`
+- Fixed sidebar version — was showing `v1.0.5-preview`; now `v1.0.5`
+- Fixed Export button — was still a single `Export` button; now correctly split into `JSON` and `CSV`
+- Improved CSV export — now dynamic: includes all enriched properties as extra columns
+  (`RequestId`, `ElapsedMs`, `UserId`, `UserName`, `RequestPath` etc.) based on what is
+  actually present in the visible events. Previously limited to the fixed 5 base columns.
+
+### v1.0.2
+- Fixed JS SyntaxError at dashboard:1161 — unclosed brace in `matchesFilter()` broke the
+  SignalR connection; dashboard page showed blank with console error
+- Fixed Export button label showing `Export` instead of `JSON` / `CSV`
+
 ### v1.0.1
 - Copy correlation ID to clipboard — ⧉ button inline next to correlation ID in detail panel.
   Clicks copy the raw ID string with a 1.5s ✓ confirmation. Does not trigger row selection.
