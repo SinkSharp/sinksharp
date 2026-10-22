@@ -16,7 +16,7 @@
 
 | Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path no enrichers | 435 ns | 1,742 ns | **4.0× faster** |
+| Hot path no enrichers | 435 ns | 1,742 ns | **3.8× faster** |
 | Hot path all enrichers | 473 ns | 1,742 ns | **3.7× faster** |
 | P99 mixed load | 444 ns | 2,009 ns | **4.5× faster** |
 | Allocation 3 props | 412 B | 473 B | **13% less** |
@@ -56,8 +56,8 @@ var logger = SinkSharpBuilder
     .WithCorrelationId()
     .WithEnvironment("MyApp", "Production")
     .WithPiiMasking()
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl"))
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)    // everything
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning)  // disk: warnings+
     .BuildLogger("MyApp");
 
 logger.LogInformation("Order {OrderId} placed by {Customer}", 42, "alice@example.com");
@@ -74,8 +74,8 @@ builder.Services.AddSinkSharp(options => options
     .WithCorrelationId()
     .WithEnvironment("MyApp", builder.Environment.EnvironmentName)
     .WithPiiMasking()
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl")));
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
 
 // One-line correlation middleware — ASP.NET Core Web API / Minimal API only.
 // Reads X-Correlation-Id header, generates if missing, sets CorrelationContext,
@@ -126,8 +126,8 @@ DashboardSink dashSink = null!;
 // 1. Register SinkSharp with dashboard sink
 builder.Services.AddSinkSharp(options => options
     .WithDashboard(out dashSink)
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl")));
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
 
 // 2. Register dashboard DI (in-memory SignalR — single pod)
 builder.Services.AddSinkSharpDashboard(dashSink);

@@ -17,7 +17,7 @@ dotnet add package SinkSharp.Sinks.File --version 1.0.1
 ```csharp
 builder.Services.AddSinkSharp(options => options
     .MinimumLevel(LogLevel.Information)
-    .WriteTo(new RollingFileSink("logs", "MyApp")));
+    .WriteTo(new RollingFileSink("logs", "MyApp"), LogLevel.Warning)  // per-sink minimum level);
 // Creates: logs/MyApp-2026-10-08.jsonl
 ```
 

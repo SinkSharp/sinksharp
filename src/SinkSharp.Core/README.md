@@ -22,8 +22,8 @@ dotnet add package SinkSharp.Core --version 1.0.6
 
 ```csharp
 var builder = SinkSharpBuilder.Create()
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl"));
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning);
 
 var logger = builder.BuildLogger("MyApp");
 logger.LogInformation("Order {OrderId} placed by {User}", 42, "alice");
@@ -64,19 +64,31 @@ builder.Services.AddSinkSharp(options => options
     // TimestampEnricher example: bag.AddOrUpdate("UtcTimestamp", DateTime.UtcNow.ToString("O"))
 
     // Per-sink minimum level
-    .WriteTo(new ColoredConsoleSink(),    LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs", "MyApp"), LogLevel.Warning));
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)    // everything
+    .WriteTo(new RollingFileSink("logs", "MyApp"), LogLevel.Warning));  // disk: warnings+;
 
-// Web API / Minimal API only: X-Correlation-Id header + ElapsedTime stopwatch
-// Worker Service / Console App: use CorrelationContext.Use(id) per job/operation
+// Web API / Minimal API — one line: X-Correlation-Id header + ElapsedTime stopwatch
 app.UseSinkSharp();
 
-// DI helpers for HTTP context enrichers
+// HTTP context enrichers (Web API / Minimal API only)
+// AddHttpContextAccessor() must come before any enricher below
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddSinkSharpRequestId();
-builder.Services.AddSinkSharpUserContext();
-builder.Services.AddSinkSharpRequestPath();
-builder.Services.AddSinkSharpElapsedTime();
+builder.Services.AddSinkSharpRequestId();    // stamps RequestId on every request
+builder.Services.AddSinkSharpRequestPath();  // stamps HttpMethod + RequestPath
+builder.Services.AddSinkSharpElapsedTime();  // stamps ElapsedMs since request start
+builder.Services.AddSinkSharpUserContext();  // stamps UserId, UserName, UserRole (auth only)
+
+// Console App / Worker Service — no HTTP pipeline
+// Use CorrelationContext.Use() per operation and Stopwatch for elapsed time
+using (CorrelationContext.Use("job-001"))
+{
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    // ... do work ...
+    sw.Stop();
+    logger.Log(LogLevel.Information,
+        "Job {JobId} complete — {Count} items in {ElapsedMs}ms", jobId, count, sw.ElapsedMilliseconds);
+    // ElapsedMs appears in console properties line, dashboard Properties tab, and CSV export
+}
 
 // Runtime level — no restart needed
 SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.Debug);  // enable debug temporarily
@@ -91,12 +103,13 @@ Benchmarks run on .NET 9.0.20, Windows 11, 8-core machine.
 
 | Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path no enrichers | **435 ns** | 1,742 ns | 4.0× faster |
-| Hot path all enrichers | **473 ns** | 1,742 ns | 3.7× faster |
-| P99 mixed load | **444 ns** | 2,009 ns | 4.5× faster |
-| Allocation 3 props | **412 B** | 473 B | 13% less |
-| Lock contentions 32 threads | **0** | 207 | Zero vs 207 |
-| Sustained 8 threads | **2,522 μs** | 4,371 μs | 1.7× faster |
+| Hot path no enrichers | **497 ns** | 1,898 ns | 3.8× faster |
+| Hot path all enrichers | **568 ns** | 1,898 ns | 3.3× faster |
+| P99 mixed load (80/15/5) | **448 ns** | 2,246 ns | 5.0× faster |
+| Allocation 0 props | **80 B** | 161 B | 50% less |
+| Allocation 3 props | **360 B** | 473 B | 24% less |
+| Lock contentions (hot path) | **~0** | 866 | Near-zero vs 866 |
+| Sustained 8 threads | **4,600 μs** | 6,534 μs | 1.4× faster |
 
 ---
 

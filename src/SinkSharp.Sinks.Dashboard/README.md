@@ -28,9 +28,9 @@ dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.1
 DashboardSink dashSink = null!;
 
 builder.Services.AddSinkSharp(options => options
-    .WithDashboard(out dashSink)
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl")));
+    .WithDashboard(out dashSink, minLevel: LogLevel.Information)  // UI: no debug noise
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
 
 builder.Services.AddSinkSharpDashboard(dashSink);
 

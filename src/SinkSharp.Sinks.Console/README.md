@@ -17,7 +17,7 @@ dotnet add package SinkSharp.Sinks.Console
 ```csharp
 builder.Services.AddSinkSharp(options => options
     .MinimumLevel(LogLevel.Information)
-    .WriteTo(new ColoredConsoleSink()));
+    .WriteTo(new ColoredConsoleSink(), LogLevel.Debug)  // per-sink minimum level);
 ```
 
 ## Parameters
