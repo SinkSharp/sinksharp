@@ -46,10 +46,7 @@ builder.Services.AddSinkSharp(options => options
     .WithPiiMasking()                     // email/card/SSN/phone masking
     .WithAzureContext()                   // Azure App Service / AKS context
 
-    .WithRequestId(accessor)              // RequestId from HttpContext.TraceIdentifier
-    .WithUserContext(accessor)            // UserId, UserName, UserRole (authenticated only)
-    .WithRequestPath(accessor)            // HttpMethod + RequestPath
-    .WithElapsedTime(accessor)            // ElapsedMs since request start
+    // HTTP enrichers: use DI helpers below instead (v1.0.6+)
 
     // Structured filter — zero allocation for dropped events
     .Filter(e => !e.MessageTemplate.Contains("health"))
@@ -61,18 +58,21 @@ builder.Services.AddSinkSharp(options => options
 
     // Per-sink minimum level
     .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)    // everything
-    .WriteTo(new RollingFileSink("logs", "MyApp"), LogLevel.Warning));  // disk: warnings+;
+    .WriteTo(new RollingFileSink("logs", "MyApp"), LogLevel.Warning)); // disk: warnings+
 
-// Web API / Minimal API — one line: X-Correlation-Id header + ElapsedTime stopwatch
-app.UseSinkSharp();
-
-// HTTP context enrichers (Web API / Minimal API only)
+// HTTP context enrichers — register before Build() (Web API / Minimal API only)
 // AddHttpContextAccessor() must come before any enricher below
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSinkSharpRequestId();    // stamps RequestId on every request
 builder.Services.AddSinkSharpRequestPath();  // stamps HttpMethod + RequestPath
 builder.Services.AddSinkSharpElapsedTime();  // stamps ElapsedMs since request start
 builder.Services.AddSinkSharpUserContext();  // stamps UserId, UserName, UserRole (auth only)
+
+var app = builder.Build();
+
+// Web API / Minimal API only — one line after Build():
+// X-Correlation-Id header + starts ElapsedTime stopwatch
+app.UseSinkSharp();
 
 // Console App / Worker Service — no HTTP pipeline
 // Use CorrelationContext.Use() per operation and Stopwatch for elapsed time
@@ -154,6 +154,9 @@ Benchmarks run on .NET 9.0.20, Windows 11, 8-core machine.
 - Fixed `DefaultFormatter` safe property lookup
 - Fixed `LogBuffer` counter on eviction
 - Fixed phone number masking for `(555) 123-4567` format
+
+### v1.0.1
+- Bug fix: email PII regex corrected
 
 ### v1.0.0
 - Initial release

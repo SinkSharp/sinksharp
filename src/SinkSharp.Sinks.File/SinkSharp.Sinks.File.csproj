@@ -3,7 +3,7 @@
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.File</PackageId>
     <Version>1.0.1</Version>
-    <Description>Rolling daily JSONL file sink for SinkSharp. Compact Log Event Format (CLEF) compatible. Errors flush immediately; Info/Debug buffered for throughput.</Description>
+    <Description>Rolling daily JSONL file sink for SinkSharp. Compact Log Event Format (CLEF) compatible. Every write flushed immediately to disk.</Description>
     <PackageTags>logging sinksharp file sink jsonl clef rolling structured-logging dotnet9</PackageTags>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>

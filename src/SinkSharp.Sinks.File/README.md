@@ -24,8 +24,8 @@ builder.Services.AddSinkSharp(options => options
 ## Features
 
 - Rolls at midnight UTC — one clean file per day
-- Error / Critical events flush immediately to disk
-- Info / Debug / Warning buffered for throughput
+- Every write flushed immediately to disk (fixed in v1.0.1)
+- Error / Critical events also flush on a separate fast path
 - Pre-sized property dictionary — zero resize per event
 - Cached `JsonSerializerOptions` — zero allocation overhead per serialisation
 
@@ -53,7 +53,7 @@ builder.Services.AddSinkSharp(options => options
 
 ### v1.0.0
 - Rolling daily JSONL output
-- Immediate flush for Error / Critical
+- Every write flushed immediately to disk
 - Cached JsonSerializerOptions — zero overhead per event
 - Pre-sized property dictionary
 
