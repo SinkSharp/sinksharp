@@ -902,7 +902,7 @@ function updateSearchTags() {
 }
 
 function updateFooter() {
-    document.getElementById('ft-buf').textContent  = allEvents.length + ' / 500';
+    document.getElementById('ft-buf').textContent  = Math.min(allEvents.length, bufCap ?? 500) + ' / ' + (bufCap ?? 500);
     document.getElementById('ft-show').textContent = filtered.length || allEvents.length;
     const fc = document.getElementById('ft-corr');
     const fs = document.getElementById('ft-svc');
@@ -1054,7 +1054,10 @@ function exportCsv() {
         rows.push(cells.join(','));
     }
 
-    const blob = new Blob([rows.join('\r\n')], {type:'text/csv'});
+    // Prepend UTF-8 BOM (\uFEFF) so Excel and Windows CSV viewers detect UTF-8
+    // automatically instead of defaulting to Windows-1252 (which mangles em dashes,
+    // smart quotes, and any non-ASCII characters in log messages).
+    const blob = new Blob(['\uFEFF' + rows.join('\r\n')], {type:'text/csv;charset=utf-8'});
     const a    = document.createElement('a');
     const url  = URL.createObjectURL(blob);
     a.href     = url;
@@ -1092,8 +1095,8 @@ async function pollStats() {
         document.getElementById('st-q').textContent        = d.pendingInQueue  ?? 0;
         document.getElementById('st-drop').textContent     = d.totalDropped    ?? 0;
         const bufCap = d.bufferCapacity ?? 500;
-        document.getElementById('st-buf').textContent      = allEvents.length + ' / ' + bufCap;
-        document.getElementById('ft-buf').textContent      = allEvents.length + ' / ' + bufCap;
+        document.getElementById('st-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
+        document.getElementById('ft-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
         const up = d.uptimeSeconds || 0;
         document.getElementById('stat-uptime').textContent = fmtUptime(up);
     } catch {}

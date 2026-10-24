@@ -25,7 +25,7 @@ var builder = SinkSharpBuilder
     .WithCorrelationId()
     .WithEnvironment("SinkSharp.Console", "Development")
     .WithPiiMasking()
-    .WithDashboard(out var dashSink, minLevel: LogLevel.Information)
+    .WithDashboard(out var dashSink, minLevel: LogLevel.Debug)
     .WriteTo(new ColoredConsoleSink(), LogLevel.Debug)
     .WriteTo(new RollingFileSink("logs", "SinkSharp.Console"), LogLevel.Warning);
 

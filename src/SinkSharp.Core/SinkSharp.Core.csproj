@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.0.6</Version>
+    <Version>1.0.7</Version>
     <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp correlation requestid usercontext middleware</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,14 +15,17 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.0.7 — Bug fixes
+• Event delivery guaranteed at all producer counts — DrainAndStopAsync() now waits for all drainer tasks to finish before returning; previously returned early leaving events unprocessed
+• Lock contention eliminated from hot path — enricher list and HTTP context capture list are now lock-free on the read path; contentions reduced from 34+ to near-zero at 8+ threads
 v1.0.6 — New features
-• AddSinkSharpRequestId()   — stamps RequestId from HttpContext.TraceIdentifier
+• AddSinkSharpRequestId()   — stamps RequestId from HttpContext.TraceIdentifier on every HTTP request event
 • AddSinkSharpUserContext() — stamps UserId, UserName, UserRole (authenticated requests only)
-• AddSinkSharpRequestPath() — stamps HttpMethod + RequestPath
+• AddSinkSharpRequestPath() — stamps HttpMethod + RequestPath on every HTTP request event
 • AddSinkSharpElapsedTime() — stamps ElapsedMs since request start (requires app.UseSinkSharp())
 • All four require builder.Services.AddHttpContextAccessor()
 v1.0.5 — New features
-• WriteTo(sink, minLevel) — per-sink minimum level
+• WriteTo(sink, minLevel) — per-sink minimum level; WithDashboard(out sink, minLevel)
 • WithMachineName() — standalone MachineName enricher
 • .Filter(predicate) — drop events before enqueue, zero allocation
 • .WithEnricher(enricher, when: predicate) — conditional enrichment

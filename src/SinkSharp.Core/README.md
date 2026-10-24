@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.6
+dotnet add package SinkSharp.Core --version 1.0.7
 ```
 
 ---
@@ -120,6 +120,10 @@ Benchmarks run on .NET 9.0.20, Windows 11, 8-core machine.
 ---
 
 ## Release notes
+
+### v1.0.7
+- Event delivery guaranteed at all producer counts — drain waits for all events to be processed
+- Lock contention eliminated from hot path — near-zero contentions at 8+ threads
 
 ### v1.0.6
 - `AddSinkSharpRequestId()` — stamps `RequestId` on every HTTP request event

@@ -188,6 +188,11 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 
 ## Release notes
 
+### v1.0.4
+- Dashboard connects correctly in Worker Service and Console App — DashboardServer DI registration fixed
+- Auth mode correctly applied in standalone server — __AUTH_MODE__ placeholder replacement added
+- CSV export renders non-ASCII characters correctly — UTF-8 BOM added
+
 ### v1.0.3
 - Fixed JS SyntaxError (`Unexpected end of input`) — `matchesFilter()` had mismatched braces
   introduced by the regex search feature; dashboard page failed to load entirely

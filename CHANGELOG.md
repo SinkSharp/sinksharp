@@ -1,3 +1,20 @@
+## [1.0.7] — 2026-10-22
+
+### SinkSharp.Core 1.0.7
+
+**Bug fixes**
+- Event delivery now guaranteed at all producer counts — `DrainAndStopAsync()` previously returned before all drainer tasks finished processing queued events when producers were slow or many. Every enqueued event is now processed before the drain completes.
+- Lock contention eliminated from hot path — `LogPipeline._enrichers` and `SinkSharpLogger._callerCaptures` had locks firing on every log call. Both lists are written once at startup and never mutated during logging. Replaced with `volatile int` count fields. Lock contentions reduced from 34+ to near-zero at 8+ threads.
+
+### SinkSharp.Sinks.Dashboard 1.0.4
+
+**Bug fixes**
+- Dashboard now connects and streams logs in Worker Service and Console App — `DashboardServer` was missing `DashboardTokenStore` DI registration, causing the SignalR hub to fail on every connection attempt
+- Dashboard page loads with correct auth mode in Worker Service and Console App — `__AUTH_MODE__` placeholder was not replaced in `DashboardServer`, causing the auth badge to show and block all connections
+- CSV export renders special characters correctly — UTF-8 BOM prepended so Excel and Windows CSV viewers decode em dashes and other non-ASCII log message characters correctly
+
+---
+
 ## [1.0.6] — 2026-10-21
 
 ### SinkSharp.Core 1.0.6
