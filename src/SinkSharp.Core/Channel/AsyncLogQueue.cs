@@ -86,6 +86,7 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     /// </summary>
     public LogPipeline Pipeline => _pipeline;
 
+    /// <summary>Total events enqueued since this queue was created (includes dropped events).</summary>
     public long TotalEnqueued  => Interlocked.Read(ref _totalEnqueued);
     /// <summary>Total events successfully processed through all sinks.</summary>
     public long TotalProcessed => Interlocked.Read(ref _totalProcessed);

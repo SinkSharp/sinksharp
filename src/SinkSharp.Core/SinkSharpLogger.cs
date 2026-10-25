@@ -155,7 +155,7 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     }
 
     /// <summary>
-    /// Registers a delegate that captures values from <see cref="IHttpContextAccessor"/>
+    /// Registers a delegate that captures values from <c>IHttpContextAccessor</c>
     /// on the caller thread during <c>BuildEvent</c> before the event is enqueued.
     /// The capture delegate closes over whatever context it needs (e.g. IHttpContextAccessor).
     /// Core has no HTTP dependency — callers supply a plain <see cref="Action{LogEvent}"/>.
