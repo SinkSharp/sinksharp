@@ -571,7 +571,7 @@ let regexMode    = false;
 let compiledRegex = null;
 let pendingCount = 0;
 let activeDetailTab = 'tab-details';
-
+let bufCap = 500;
 const statsUrl = window.location.pathname.replace(/\/$/, '') + '/stats';
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1094,7 +1094,7 @@ async function pollStats() {
         document.getElementById('st-proc').textContent     = (d.totalProcessed ?? 0).toLocaleString();
         document.getElementById('st-q').textContent        = d.pendingInQueue  ?? 0;
         document.getElementById('st-drop').textContent     = d.totalDropped    ?? 0;
-        const bufCap = d.bufferCapacity ?? 500;
+        bufCap = d.bufferCapacity ?? 500;
         document.getElementById('st-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
         document.getElementById('ft-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
         const up = d.uptimeSeconds || 0;
