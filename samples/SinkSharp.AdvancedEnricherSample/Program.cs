@@ -57,7 +57,7 @@ builder.Services.AddSinkSharpWithHealth(options => options
     //   File     : Information+  — all non-debug events written to logs/
     //   Dashboard: Information+  — no Debug noise in the real-time UI
     .WithDashboard(out dashSink,                             LogLevel.Information)
-    .WriteTo(new ColoredConsoleSink(showFullCategory: true), LogLevel.Debug)
+    .WriteTo(new ColoredConsoleSink(showFullCategory: true),LogLevel.Debug)
     .WriteTo(new RollingFileSink("logs", appName),           LogLevel.Information));
 
 builder.Services.AddSinkSharpDashboard(dashSink);

@@ -1,6 +1,6 @@
 # SinkSharp.Sinks.Dashboard
 
-Real-time log dashboard for ASP.NET Core — free alternative to Seq ($500/yr).
+Real-time log dashboard for ASP.NET Core — free, included with SinkSharp, no separate licence required.
 Mounts on your existing app at the same host and port. No extra process, no extra port.
 
 [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Dashboard.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Dashboard)
