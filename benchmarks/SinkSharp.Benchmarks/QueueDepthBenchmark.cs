@@ -56,11 +56,33 @@ public class QueueDepthBenchmark
     private const int QueueCapacity     = 10_000; // small — makes drops visible
 
     // ── Observables — read in [IterationCleanup] ───────────────────────────
-    public long  EnqueuedTotal   { get; private set; }
-    public long  ProcessedTotal  { get; private set; }
-    public long  DroppedTotal    { get; private set; }
-    public int   QueueDepthAtEnd { get; private set; }
-    public long  ShutdownMs      { get; private set; }
+    //
+    // Timing of each counter:
+    //   EnqueuedTotal, DroppedTotal, PendingAtProducerCompletion
+    //     → snapshotted inside [Benchmark] the moment Task.WaitAll() returns.
+    //       The drainer runs concurrently, so PendingAtProducerCompletion can be
+    //       less than TotalEnqueued - TotalDropped (drainer already consumed some).
+    //
+    //   ProcessedTotal, DrainDurationMs
+    //     → read AFTER DrainAndStopAsync() in [IterationCleanup].
+    //       ProcessedTotal therefore reflects the count after the full shutdown drain.
+    //
+    // Invariant: ProcessedTotal >= EnqueuedTotal - DroppedTotal
+    //   (>= not == because in-flight events at snapshot time are counted by ProcessedTotal
+    //    but not yet reflected in PendingAtProducerCompletion)
+    //
+    // BDN "// Exceptions: N" diagnostic note:
+    //   BDN's ThreadingDiagnoser counts ALL thrown exceptions, including caught ones.
+    //   DrainAndStopAsync() cancels the internal CTS to stop drainers, which causes
+    //   each drainer's ReadAllAsync() to throw OperationCanceledException — caught and
+    //   handled correctly inside DrainAsync().  This produces exactly 1 exception per
+    //   drainer stripe per iteration in the BDN output.  This is expected and correct,
+    //   NOT an error or event loss.
+    public long  EnqueuedTotal              { get; private set; }
+    public long  ProcessedTotal             { get; private set; }
+    public long  DroppedTotal               { get; private set; }
+    public int   PendingAtProducerCompletion { get; private set; }  // was QueueDepthAtEnd
+    public long  DrainDurationMs            { get; private set; }  // was ShutdownMs
 
     private SinkSharpLogger   _logger = null!;
     private AsyncLogQueue     _queue  = null!;
@@ -98,12 +120,14 @@ public class QueueDepthBenchmark
         }
         Task.WaitAll(tasks);
 
-        // Snapshot queue depth immediately after producers finish.
-        // If SinkDelayMs > 0 and Producers is high, queue will still have
-        // pending events here — that's the depth-under-backpressure reading.
-        QueueDepthAtEnd = _queue.PendingCount;
-        EnqueuedTotal   = _queue.TotalEnqueued;
-        DroppedTotal    = _queue.TotalDropped;
+        // Snapshot counters the moment all producers finish.
+        // The drainer runs concurrently, so PendingAtProducerCompletion is a
+        // point-in-time snapshot: it can be less than TotalEnqueued - TotalDropped
+        // if the drainer has already consumed some events.  ProcessedTotal is read
+        // AFTER the full drain in IterCleanup and will equal or exceed this value.
+        PendingAtProducerCompletion = _queue.PendingCount;
+        EnqueuedTotal               = _queue.TotalEnqueued;
+        DroppedTotal                = _queue.TotalDropped;
     }
 
     [IterationCleanup]
@@ -114,8 +138,8 @@ public class QueueDepthBenchmark
         _queue.DrainAndStopAsync(TimeSpan.FromSeconds(60))
               .AsTask().GetAwaiter().GetResult();
         sw.Stop();
-        ShutdownMs     = sw.ElapsedMilliseconds;
-        ProcessedTotal = _queue.TotalProcessed;
+        DrainDurationMs = sw.ElapsedMilliseconds;
+        ProcessedTotal  = _queue.TotalProcessed;
 
         // ── Correctness assertions ─────────────────────────────────────────
         //
@@ -150,10 +174,11 @@ public class QueueDepthBenchmark
                 $"ENQUEUE MISMATCH: expected {totalLogged} got {EnqueuedTotal}");
 
         // Print observables so they show up in BDN output alongside timing.
+        // PendingAtProducerEnd is a point-in-time snapshot (see field docs above).
         Console.WriteLine(
             $"  [QueueDepth] P={Producers} Delay={SinkDelayMs}ms | " +
             $"Enq={EnqueuedTotal} Proc={ProcessedTotal} Drop={DroppedTotal} " +
-            $"DepthAfterBurst={QueueDepthAtEnd} ShutdownMs={ShutdownMs}");
+            $"PendingAtProducerEnd={PendingAtProducerCompletion} DrainMs={DrainDurationMs}");
     }
 
     // ── Config ─────────────────────────────────────────────────────────────

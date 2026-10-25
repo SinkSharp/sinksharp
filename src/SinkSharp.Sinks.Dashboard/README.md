@@ -10,8 +10,8 @@ Mounts on your existing app at the same host and port. No extra process, no extr
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.5
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.1
+dotnet add package SinkSharp.Core --version 1.0.8
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.4
 ```
 
 ---

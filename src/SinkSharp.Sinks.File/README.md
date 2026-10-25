@@ -7,9 +7,11 @@ Rolling daily JSONL file sink for [SinkSharp](https://www.nuget.org/packages/Sin
 
 ## Install
 
+> **v1.0.2** — documentation update; compatible with SinkSharp.Core 1.0.8. No breaking changes from 1.0.1.
+
 ```bash
 dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.File --version 1.0.1
+dotnet add package SinkSharp.Sinks.File --version 1.0.2
 ```
 
 ## Usage

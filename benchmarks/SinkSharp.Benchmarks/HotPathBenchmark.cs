@@ -9,6 +9,7 @@ using BenchmarkDotNet.Jobs;
 using Microsoft.Extensions.Logging;
 using SinkSharp.Core;
 using SinkSharp.Core.Enrichers;
+using SinkSharp.Core.Queue;
 using Serilog;
 
 namespace SinkSharp.Benchmarks;
@@ -43,42 +44,35 @@ public class HotPathBenchmark
     private Serilog.ILogger _serilogLogger      = null!;
     private Microsoft.Extensions.Logging.ILogger _melNullLogger = null!;
 
+    // Store the actual queues so GlobalCleanup can drain and dispose them.
+    // Previously Cleanup() created a NEW builder+queue (leaving the measured queues running).
+    private readonly List<AsyncLogQueue> _queues = [];
+
     private string _serilogLogPath = null!;
 
     [GlobalSetup]
     public void Setup()
     {
         // SinkSharp — no enrichers (pure enqueue cost)
-        _loggerNoEnrichers = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Information)
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.NoEnrichers");
+        var b1 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Information).WriteTo(new NullSink());
+        _queues.Add(b1.GetQueue());
+        _loggerNoEnrichers = b1.BuildLogger("Bench.NoEnrichers");
 
         // SinkSharp — correlation ID enricher
-        _loggerWithCorr = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Information)
-            .WithCorrelationId()
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.Correlation");
+        var b2 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Information).WithCorrelationId().WriteTo(new NullSink());
+        _queues.Add(b2.GetQueue());
+        _loggerWithCorr = b2.BuildLogger("Bench.Correlation");
 
         // SinkSharp — all enrichers
-        _loggerAllEnrichers = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Information)
-            .WithCorrelationId()
-            .WithEnvironment("Benchmark", "Test")
-            .WithPiiMasking()
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.AllEnrichers");
+        var b3 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Information)
+            .WithCorrelationId().WithEnvironment("Benchmark", "Test").WithPiiMasking().WriteTo(new NullSink());
+        _queues.Add(b3.GetQueue());
+        _loggerAllEnrichers = b3.BuildLogger("Bench.AllEnrichers");
 
         // SinkSharp — minimum level higher than what we log (tests IsEnabled fast-exit)
-        _loggerBelowMin = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Warning)
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.BelowMin");
+        var b4 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Warning).WriteTo(new NullSink());
+        _queues.Add(b4.GetQueue());
+        _loggerBelowMin = b4.BuildLogger("Bench.BelowMin");
 
         // Serilog — plain buffered file sink (no async wrapper dependency needed)
         // Use unique filename per process to avoid cross-process file locking
@@ -98,11 +92,17 @@ public class HotPathBenchmark
     [GlobalCleanup]
     public async Task Cleanup()
     {
-        // Close Serilog logger instance (not the static Log.Logger)
+        // Drain and dispose the actual queues used by the benchmark loggers.
+        // Previously this called SinkSharpBuilder.Create().GetQueue().DisposeAsync()
+        // which created and disposed a NEW empty queue, leaving the measured queues
+        // running with unprocessed events until the BDN process exited.
+        foreach (var q in _queues)
+            await q.DrainAndStopAsync(TimeSpan.FromSeconds(10));
+
+        // Close Serilog logger instance (not the static Log.Logger).
         (_serilogLogger as IDisposable)?.Dispose();
-        // Don't delete the file — temp files are cleaned by OS
-        // and cross-process deletion causes file-locked errors in BenchmarkDotNet
-        await SinkSharpBuilder.Create().GetQueue().DisposeAsync();
+        // Don't delete the temp log file — cross-process deletion causes
+        // file-locked errors in BenchmarkDotNet's multi-launch mode.
     }
 
     // ── Baselines ──────────────────────────────────────────────────────────

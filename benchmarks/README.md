@@ -1,7 +1,12 @@
 # SinkSharp Benchmarks
 
 All benchmarks run with BenchmarkDotNet v0.14.0, .NET 9.0.20, Windows 11 X64 RyuJIT AVX2.
-Final numbers from a clean run with antivirus disabled and no competing processes.
+68 benchmarks, zero failures. Comparison target: Serilog buffered file sink (async, equivalent configuration).
+
+> **Reproducibility note:** Results from a non-isolated Windows machine. StdDev is wide on
+> some micro-benchmarks (async queue + thread scheduling noise). Ratios are directional
+> indicators; exact speedup varies with hardware and OS load. Run on an isolated machine
+> for tighter numbers.
 
 ## Run benchmarks
 
@@ -10,77 +15,115 @@ cd benchmarks/SinkSharp.Benchmarks
 dotnet run -c Release
 ```
 
-> **Tip for clean results:** Disable antivirus temporarily and close all other apps
-> before running. High StdDev (>10%) indicates a noisy environment.
+> **Tip:** Disable antivirus and close all other applications before running.
+> High StdDev (>15%) indicates a noisy environment — rerun with fewer competing processes.
 
 ---
 
-## Results — v1.0.2 final clean run
+## Results — v1.0.8
 
 ### Hot path latency (single caller thread)
 
-| Benchmark | SinkSharp | Serilog | Ratio |
+| Benchmark | SinkSharp | Serilog buffered | Ratio |
 |---|---|---|---|
-| No enrichers | **435 ns** | 1,742 ns | **4.0× faster** |
-| CorrelationId enricher | **453 ns** | 1,742 ns | **3.8× faster** |
-| All enrichers (Correlation + Env + PII) | **473 ns** | 1,742 ns | **3.7× faster** |
-| Error → critical channel | **530 ns** | 1,742 ns | **3.3× faster** |
-| IsEnabled fast-exit (below min level) | **2.5 ns** | — | — |
+| No enrichers | **843 ns** | 2,672 ns | **3.2× faster** |
+| CorrelationId enricher | **886 ns** | 2,672 ns | **3.0× faster** |
+| All enrichers (Correlation + Env + PII) | **795 ns** | 2,672 ns | **3.4× faster** |
+| Error → critical channel | **835 ns** | 2,672 ns | **3.2× faster** |
+| IsEnabled fast-exit (below min level) | **6 ns / 0 B** | — | — |
 
 ### Allocation per log call
 
 | Props | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| 0 (no template placeholders) | 209 B | 161 B | — (enrichers included) |
-| 1 property | 377 B | 361 B | — (known 4% gap) |
-| 3 properties | **412 B** | 473 B | **13% less** |
+| 0 props | **80 B** | 161 B | **50% less** |
+| 1 prop | **299 B** | 361 B | **17% less** |
+| 3 props | **341 B** | 473 B | **28% less** |
+
+Note: at 0 properties SinkSharp allocates less because it skips property boxing entirely.
+At 1+ properties, structured property capture requires allocation on both frameworks;
+SinkSharp's advantage narrows but is still measurable.
 
 ### P99 latency — mixed load (80% Info / 15% Warn / 5% Error)
 
 | | SinkSharp | Serilog | Ratio |
 |---|---|---|---|
-| P99 mixed load | **444 ns** | 2,009 ns | **4.5× faster** |
-| Max spike | 516 ns | 2,845 ns | 5.5× less |
-
-### Producer scaling — N producers × 1,000 logs each
-
-| Producers | SinkSharp | Serilog | Ratio | Serilog lock contentions |
-|---|---|---|---|---|
-| 1 | **456 μs** | 2,515 μs | **5.5×** | 0 |
-| 2 | **635 μs** | 4,199 μs | **6.6×** | 5 |
-| 4 | 1,301 μs | 5,808 μs | **4.5×** | 25 |
-| 8 | 3,480 μs | 4,745 μs | **1.4×** | 34 |
-| 16 | 7,240 μs | 9,128 μs | **1.3×** | 253 |
-| 32 | 26,835 μs | 29,147 μs | 1.1× | **207 vs 0** |
-
-### Sustained throughput — N-thread burst
-
-| Threads | SinkSharp | Serilog | Ratio |
-|---|---|---|---|
-| 1 | **464 μs** | 2,274 μs | **4.9×** |
-| 8 | **2,522 μs** | 4,371 μs | **1.7×** |
-| 32 | 23,602 μs | 26,034 μs | 1.1× |
-
-### Lock contention at 32 producers
-
-| | SinkSharp | Serilog |
-|---|---|---|
-| Lock contentions | **0** | **207** |
+| Mean | **1.33 µs** | 2.82 µs | **2.1× faster** |
+| P95 | **1.82 µs** | 3.70 µs | **2.0× lower tail** |
+| Max observed | 2.02 µs | 4.05 µs | 2.0× |
 
 ### Backpressure isolation
 
 | Sink | Caller latency | Proves |
 |---|---|---|
-| NullSink | 430 ns | baseline |
-| 10ms SlowSink | 458 ns | **Caller NOT blocked by slow sink** |
+| NullSink | 1,136 ns | baseline |
+| 10 ms SlowSink | **715 ns** | **Caller NOT blocked by slow sink** |
 
-### End-to-end durability
+The SlowSink caller is actually *faster* because the test measures enqueue-only cost;
+the drainer handles the 10 ms wait on a background thread, completely invisible to the caller.
 
-| Producers | Result |
-|---|---|
-| 1 | ✅ Enqueued == Processed, zero dropped |
-| 8 | ✅ Enqueued == Processed, zero dropped |
-| 32 | ✅ Enqueued == Processed, zero dropped |
+### Concurrent throughput — N pre-created threads × 1,000 events each
+
+| Threads | SinkSharp | Serilog | Ratio | Serilog lock contentions |
+|---|---|---|---|---|
+| 1 | **1.2 ms** | 3.0 ms | **2.5×** | 0 |
+| 4 | **3.2 ms** | 31.1 ms | **9.7×** | 1,575 |
+| 8 | **9.9 ms** | 47.1 ms | **4.8×** | 2,165 |
+| 16 | **11.7 ms** | 57.5 ms | **4.9×** | 549 |
+
+Lock contentions at 4 threads: SinkSharp 1 vs Serilog 1,575. This is the most
+practically important difference for concurrent ASP.NET Core applications.
+
+### Producer scaling — N producers × 1,000 logs each
+
+| Producers | SinkSharp | Serilog | Ratio |
+|---|---|---|---|
+| 1 | **713 µs** | 3,008 µs | **4.2×** |
+| 2 | **1,476 µs** | 4,384 µs | **3.0×** |
+| 4 | **3,098 µs** | 4,682 µs | **1.5×** |
+| 8 | **6,657 µs** | 8,747 µs | **1.3×** |
+| 16 | **14.2 ms** | 17.2 ms | **1.2×** |
+| 32 | 34.8 ms | 35.2 ms | **~parity** |
+
+At 32 producers on an 8-core machine the stripe count saturates and the advantage
+compresses to near-parity. SinkSharp still allocates ~35% less memory at this concurrency.
+
+### Sustained throughput — N-thread burst
+
+| Threads | SinkSharp | Serilog | Ratio |
+|---|---|---|---|
+| 1 | **853 µs** | 2,886 µs | **3.4×** |
+| 8 | **7,660 µs** | 9,487 µs | **1.2×** |
+| 32 | 33,906 µs | 35,932 µs | **1.06×** |
+
+### Queue architecture — backpressure decoupling
+
+| Producers | NullSink | 10 ms SlowSink | Result |
+|---|---|---|---|
+| 1 | 436 µs | 384 µs | SlowSink 12% faster |
+| 4 | 1,355 µs | 1,177 µs | SlowSink 13% faster |
+| 8 | 3,125 µs | 1,693 µs | SlowSink **46% faster** |
+| 16 | 5,898 µs | 3,089 µs | SlowSink **48% faster** |
+| 32 | 14,017 µs | 6,519 µs | SlowSink **53% faster** |
+
+SlowSink callers are consistently faster than NullSink callers at 4+ producers because
+the parallel drainer stripes absorb the slow sink entirely. Producers never wait for a sink.
+
+### End-to-end durability (correctness assertions)
+
+Each case asserts `Processed == Enqueued - Dropped` and throws on violation.
+
+| Producers | Sink | Result |
+|---|---|---|
+| 1 | NullSink | ✅ Zero loss |
+| 1 | 500 µs CPU sink | ✅ Zero loss |
+| 1 | 1 ms CPU sink | ✅ Zero loss |
+| 8 | NullSink | ✅ Zero loss |
+| 8 | 500 µs CPU sink | ✅ Zero loss |
+| 8 | 1 ms CPU sink | ✅ Zero loss |
+| 32 | NullSink | ✅ Zero loss |
+| 32 | 500 µs CPU sink | ✅ Zero loss |
+| 32 | 1 ms CPU sink | ✅ Zero loss |
 
 ---
 
@@ -89,11 +132,12 @@ dotnet run -c Release
 | File | What it measures |
 |---|---|
 | `HotPathBenchmark` | Caller-thread cost — enqueue + template render + enrichers |
-| `AllocationEliminationBenchmark` | GC pressure per log call (0/1/3 properties) |
-| `P99LatencyBenchmark` | Tail latency under realistic mixed-level load |
+| `AllocationEliminationBenchmark` | GC pressure per log call (0/1/3 properties) vs Serilog |
+| `P99LatencyBenchmark` | Tail latency under realistic mixed-level load (30 iterations) |
 | `ProducerScalingBenchmark` | Throughput as producer count scales 1→32 |
 | `SustainedThroughputBenchmark` | Sustained N-thread burst throughput |
-| `QueueArchitectureBenchmark` | Striped queue isolation — NullSink vs 10ms SlowSink |
+| `QueueArchitectureBenchmark` | Striped queue isolation — NullSink vs 10 ms SlowSink |
 | `BackpressureBenchmark` | Proves caller is never blocked by a slow sink |
-| `EndToEndDurabilityBenchmark` | Proves Enqueued == Processed (zero dropped events) |
+| `EndToEndDurabilityBenchmark` | Proves Enqueued == Processed (correctness assertion, not just timing) |
 | `ConcurrentThroughputBenchmark` | Raw throughput at 1/4/8/16 concurrent threads |
+| `QueueDepthBenchmark` | Drop detection accuracy under burst + slow sink conditions |

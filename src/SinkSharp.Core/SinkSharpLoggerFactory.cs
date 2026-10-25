@@ -69,7 +69,12 @@ public sealed class SinkSharpLoggerFactory : ILoggerFactory
         string? bestMatch = null;
         foreach (var prefix in _categoryLevels.Keys)
         {
-            if (category.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            // Require a category boundary: exact match OR prefix followed by '.'.
+            // Without the boundary, "Microsoft" would incorrectly match "MicrosoftExtra".
+            if (category.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
+                (category.Length > prefix.Length &&
+                 category[prefix.Length] == '.' &&
+                 category.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             {
                 if (bestMatch is null || prefix.Length > bestMatch.Length)
                     bestMatch = prefix;

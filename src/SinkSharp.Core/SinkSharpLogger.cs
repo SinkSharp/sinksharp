@@ -172,6 +172,26 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
         }
     }
 
+    /// <summary>
+    /// Removes all registered HTTP-context caller captures.
+    /// <para>
+    /// <b>Call this in test teardown only.</b>  In production (single DI container per process)
+    /// captures accumulate naturally at startup and must never be cleared.
+    /// In integration test suites that spin up multiple <see cref="SinkSharpLogger"/> instances
+    /// per process, captures from previous tests persist because <c>_callerCaptures</c> is a
+    /// process-wide static field.  Call this method in your test class <c>Dispose</c> or
+    /// <c>[TearDown]</c> to prevent captures from leaking between test runs.
+    /// </para>
+    /// </summary>
+    public static void ClearCallerCaptures()
+    {
+        lock (_callerCaptures)
+        {
+            _callerCaptures.Clear();
+            _captureCount = 0; // volatile write — drainer thread sees 0 captures immediately
+        }
+    }
+
     private LogEvent BuildEvent(LogLevel level, string template,
         Exception? ex, object?[] props)
     {

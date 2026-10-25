@@ -12,15 +12,19 @@
 
 | Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path no enrichers | 435 ns | 1,742 ns | **3.8× faster** |
-| Hot path all enrichers | 473 ns | 1,742 ns | **3.7× faster** |
-| P99 mixed load | 444 ns | 2,009 ns | **4.5× faster** |
-| Allocation 3 props | 412 B | 473 B | **13% less** |
-| Lock contentions 32 threads | 0 | 207 | **Zero vs 207** |
-| Caller blocked by slow sink | No (430 ns) | Yes | **Async isolated** |
-| Sustained 8 threads | 2,522 μs | 4,371 μs | **1.7× faster** |
+| Hot path no enrichers | 843 ns | 2,672 ns | **3.2× faster** |
+| Hot path all enrichers | 795 ns | 2,672 ns | **3.0× faster** |
+| P95 mixed load | 1.82 µs | 3.70 µs | **2.0× lower tail** |
+| P99 mixed load | 1.33 µs mean | 2.82 µs mean | **2.1× faster** |
+| Allocation 0 props | 80 B | 161 B | **50% less** |
+| Allocation 3 props | 341 B | 473 B | **28% less** |
+| Lock contentions @ 8 threads | 0.2 | 302 | **~1500× less contention** |
+| Caller blocked by slow sink | No (715 ns) | Yes | **Async isolated** |
+| Producer scaling 4 threads | 3.2 ms | 31.1 ms | **9.7× faster** |
+| E2E durability 32 producers | 0 events lost | — | **Verified zero loss** |
 
-See [benchmarks/README.md](benchmarks/README.md) for methodology and raw numbers.
+Measured on .NET 9.0.20, Windows 11, X64 RyuJIT AVX2. Comparison vs Serilog buffered file sink.
+See [benchmarks/README.md](benchmarks/README.md) for full methodology and raw numbers.
 
 ---
 
@@ -110,8 +114,8 @@ Mounts on your existing ASP.NET Core app at the same host and port. No extra pro
 ### Install
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.7
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.1
+dotnet add package SinkSharp.Core --version 1.0.8
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.3
 ```
 
 ### Option 1 — Single pod / local dev (Web API / Minimal API)

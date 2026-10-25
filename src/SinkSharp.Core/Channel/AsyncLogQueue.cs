@@ -36,8 +36,20 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     private readonly LogPipeline          _pipeline;
     private readonly Task[]               _drainers;
     private readonly int                  _stripeCount;
+    private readonly int                      _perStripeCapacity; // fixed at construction
     private readonly CancellationTokenSource _cts = new();
-    private int _disposed;
+
+    // Lifecycle state machine (C3 fix — coordinated shutdown).
+    // Producers read this before writing; DrainAndStopAsync transitions through the states.
+    // Using int + Interlocked instead of a lock so Enqueue() stays lock-free.
+    //   0 = Accepting   — normal operation, Enqueue() writes events
+    //   1 = Draining    — DrainAndStopAsync has started; Enqueue() still accepted briefly
+    //                     while writers drain in-flight calls (set before _cts.Cancel)
+    //   2 = Stopped     — writers TryComplete'd; Enqueue() silently drops with counter
+    private const int StateAccepting = 0;
+    private const int StateDraining  = 1;
+    private const int StateStopped   = 2;
+    private int _state; // guarded by Interlocked
 
     // Stats
     private long _totalEnqueued;
@@ -47,6 +59,13 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     // Per-stripe diagnostics — tracks enqueued and processed per stripe
     private long[] _stripeEnqueued  = Array.Empty<long>();
     private long[] _stripeProcessed = Array.Empty<long>();
+
+    // Per-stripe atomic occupancy counter — the definitive source of truth for
+    // how many events are currently in-flight in the stripe's channel+rescue pair.
+    // Incremented before writing to rescue queue; decremented when the drainer
+    // dequeues from rescue. Used for drop detection instead of rescueQueue.Count
+    // (which has a TOCTOU race under concurrent producers).
+    private long[] _stripeOccupancy = Array.Empty<long>();
 
     // Rescue queues — parallel ConcurrentQueue<T> for each stripe.
     // When ReadAllAsync exits due to cancellation, the channel reader's internal
@@ -86,14 +105,23 @@ public sealed class AsyncLogQueue : IAsyncDisposable
 
     /// <summary>Creates the striped async queue.</summary>
     /// <param name="pipeline">Processing pipeline (enrich → format → route).</param>
-    /// <param name="capacity">Bounded channel capacity for non-critical events. Default: 50,000.</param>
+    /// <param name="capacity">
+    /// Total bounded-channel capacity for non-critical (Info/Debug/Warn) events. Default: 50,000.
+    /// The queue is striped across CPU cores; each stripe gets approximately
+    /// <c>capacity / stripeCount</c> slots with a minimum floor of 1,000 per stripe.
+    /// The floor means very small configured values (less than stripeCount × 1,000)
+    /// will result in a total capacity larger than specified — document this if you
+    /// expose capacity to users.
+    /// Error/Critical events go to an unbounded critical channel (never dropped).
+    /// </param>
     public AsyncLogQueue(LogPipeline pipeline, int capacity = 50_000)
     {
         _pipeline    = pipeline;
 
         // One stripe per logical CPU — diminishing returns beyond 16
-        _stripeCount = Math.Min(Environment.ProcessorCount, 16);
-        var perStripe = Math.Max(capacity / _stripeCount, 1_000);
+        _stripeCount       = Math.Min(Environment.ProcessorCount, 16);
+        var perStripe      = Math.Max(capacity / _stripeCount, 1_000);
+        _perStripeCapacity = perStripe; // stored for drop detection in Enqueue()
 
         _stripes = new Channel<LogEvent>[_stripeCount];
         for (var i = 0; i < _stripeCount; i++)
@@ -118,6 +146,7 @@ public sealed class AsyncLogQueue : IAsyncDisposable
         // Per-stripe diagnostic counters (stripes + 1 for critical channel)
         _stripeEnqueued  = new long[_stripeCount + 1];
         _stripeProcessed = new long[_stripeCount + 1];
+        _stripeOccupancy = new long[_stripeCount + 1];
 
         // Rescue queues — one per stripe + one for critical
         _rescueQueues = new System.Collections.Concurrent.ConcurrentQueue<LogEvent>[_stripeCount];
@@ -133,8 +162,13 @@ public sealed class AsyncLogQueue : IAsyncDisposable
             var idx    = i;
             _drainers[i] = Task.Run(() => DrainAsync(stripe.Reader, _cts.Token, idx));
         }
+        // Critical drainer uses stripeIdx = -1 (the sentinel value).
+        // DrainAsync interprets stripeIdx < 0 as "use _criticalRescueQueue"
+        // and skips _stripeProcessed[] update (critical events are not stripe-counted).
+        // Passing _stripeCount here would cause IndexOutOfRangeException because
+        // _rescueQueues only has indices 0.._stripeCount-1.
         _drainers[_stripeCount] = Task.Run(
-            () => DrainAsync(_criticalChannel.Reader, _cts.Token, _stripeCount));
+            () => DrainAsync(_criticalChannel.Reader, _cts.Token, stripeIdx: -1));
     }
 
     /// <summary>
@@ -145,7 +179,15 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Enqueue(LogEvent logEvent)
     {
-        if (_disposed == 1) return;
+        // C3 fix: check coordinated state rather than a plain int flag.
+        // StateStopped means TryComplete has been called — reject and count.
+        // StateDraining still accepts so in-flight producers aren't silently lost
+        // during the brief window between DrainAndStopAsync entry and TryComplete.
+        if (Volatile.Read(ref _state) == StateStopped)
+        {
+            Interlocked.Increment(ref _totalDropped); // rejected-after-stop counts as dropped
+            return;
+        }
 
         Interlocked.Increment(ref _totalEnqueued);
 
@@ -156,28 +198,45 @@ public sealed class AsyncLogQueue : IAsyncDisposable
             return;
         }
 
-        // Stripe by thread ID — deterministic, no extra allocation
+        // Stripe by thread ID — deterministic, no extra allocation.
         var stripeIdx = Thread.CurrentThread.ManagedThreadId % _stripeCount;
         var stripe    = _stripes[stripeIdx];
 
-        // Write to rescue queue FIRST so the event is always findable,
-        // even if the channel's TryRead becomes unreliable after cancellation.
-        _rescueQueues[stripeIdx].Enqueue(logEvent);
+        // C1 fix: DropOldest drop detection via atomic per-stripe occupancy counter.
+        //
+        // With BoundedChannelFullMode.DropOldest, TryWrite() ALWAYS returns true —
+        // it makes room by evicting the oldest channel item, so the return value is useless.
+        //
+        // We use _stripeOccupancy[stripeIdx], an Interlocked counter, as the definitive
+        // measure of how many events are in-flight in this stripe.  The drainer decrements
+        // it when it dequeues from the rescue queue.
+        //
+        // Protocol (all steps atomic):
+        //   1. Increment occupancy and capture the NEW value (occupancyAfter).
+        //   2. If occupancyAfter <= _perStripeCapacity: channel was not full —
+        //      no DropOldest will fire.  Write to rescue queue + channel, count enqueued.
+        //   3. If occupancyAfter > _perStripeCapacity: we overflow the channel.
+        //      DropOldest WILL evict the oldest item on TryWrite.  Roll back occupancy,
+        //      count as dropped, and return WITHOUT writing to rescue queue or channel.
+        //
+        // This is race-free: each producer atomically claims (or fails to claim) its
+        // slot before touching the channel, so two concurrent producers near the boundary
+        // can never both claim the same slot.
+        var occupancyAfter = Interlocked.Increment(ref _stripeOccupancy[stripeIdx]);
 
-        if (!stripe.Writer.TryWrite(logEvent))
+        if (occupancyAfter > _perStripeCapacity)
         {
-            // DropOldest evicted an item from the channel — the rescue queue still
-            // holds it so we must remove the OLDEST rescue queue item to stay in sync.
-            // Since producers write to rescue queues in FIFO order and DropOldest
-            // drops the oldest channel item, dequeue once from the rescue queue to
-            // mirror the channel's DropOldest behaviour.
-            _rescueQueues[stripeIdx].TryDequeue(out _);
+            // Overflow — DropOldest would evict an older event if we wrote.
+            // Roll back: the channel stays at capacity and the evicted slot stays gone.
+            Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
             Interlocked.Increment(ref _totalDropped);
+            return; // do NOT write to rescue queue or channel
         }
-        else
-        {
-            Interlocked.Increment(ref _stripeEnqueued[stripeIdx]);
-        }
+
+        // Normal path: slot claimed, write to rescue queue then channel.
+        _rescueQueues[stripeIdx].Enqueue(logEvent);
+        stripe.Writer.TryWrite(logEvent); // always returns true with DropOldest (we're within capacity)
+        Interlocked.Increment(ref _stripeEnqueued[stripeIdx]);
     }
 
     /// <summary>
@@ -196,7 +255,11 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     /// </summary>
     public async ValueTask DrainAndStopAsync(TimeSpan timeout = default)
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
+        // C3 fix: transition to Draining first (still accepts in-flight producers),
+        // then to Stopped after writers are completed.
+        // If already Draining or Stopped, another caller got here first — idempotent exit.
+        if (Interlocked.CompareExchange(ref _state, StateDraining, StateAccepting) != StateAccepting)
+            return;
         if (timeout == default) timeout = TimeSpan.FromSeconds(30);
 
         // Design: cancel drainers first (via _cts), wait for them to exit their
@@ -256,7 +319,11 @@ public sealed class AsyncLogQueue : IAsyncDisposable
             Interlocked.Increment(ref _totalProcessed);
         }
 
-        // 3. Now complete all writers — channels are empty so TryComplete is safe.
+        // 3. Transition to Stopped and complete all writers.
+        // After this point Enqueue() counts new arrivals as dropped (rejected-after-stop).
+        // Channels are empty at this point (rescue drain consumed everything), so
+        // TryComplete is safe — no items are stranded.
+        Interlocked.Exchange(ref _state, StateStopped);
         foreach (var stripe in _stripes)
             stripe.Writer.TryComplete();
         _criticalChannel.Writer.TryComplete();
@@ -270,9 +337,10 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     /// <summary>Disposes the queue, draining all pending events first. Idempotent.</summary>
     public async ValueTask DisposeAsync()
     {
-        if (Volatile.Read(ref _disposed) == 1) return;
+        // DrainAndStopAsync is already idempotent via the state machine.
         await DrainAndStopAsync();
-        _cts.Cancel();
+        // _cts may already be cancelled (DrainAndStopAsync cancels it), but
+        // Dispose is safe to call multiple times on CancellationTokenSource.
         _cts.Dispose();
     }
 
@@ -337,17 +405,27 @@ public sealed class AsyncLogQueue : IAsyncDisposable
 
                 // Keep rescue queue in sync: bulk-dequeue exactly batchCount items.
                 // Amortised once per batch rather than once per event.
+                // Also decrement _stripeOccupancy so Enqueue() drop detection stays accurate.
                 for (var i = 0; i < batchCount; i++)
+                {
                     rescueQ.TryDequeue(out _);
+                    if (stripeIdx >= 0) Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
+                }
             }
         }
         catch (OperationCanceledException)
         {
-            // _cts was cancelled by DrainAndStopAsync. Process the batch items
-            // that were already pulled from the channel before cancellation fired.
+            // _cts was cancelled by DrainAndStopAsync — this is the expected, normal
+            // shutdown path. BenchmarkDotNet's ThreadingDiagnoser will show
+            // "// Exceptions: 1" per iteration for this; it counts all thrown exceptions
+            // including caught ones.  This is NOT an error — it is the designed signal
+            // for the drainer to exit its ReadAllAsync loop and hand off to the rescue drain.
+            //
+            // Process the batch items already pulled from the channel before cancellation fired.
             foreach (var ev in batch)
             {
                 rescueQ.TryDequeue(out _);  // keep in sync for each processed item
+                if (stripeIdx >= 0) Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
                 await _pipeline.ProcessAsync(ev, CancellationToken.None);
                 Interlocked.Increment(ref _totalProcessed);
                 if (stripeIdx >= 0) Interlocked.Increment(ref _stripeProcessed[stripeIdx]);

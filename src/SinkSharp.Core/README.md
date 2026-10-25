@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.7
+dotnet add package SinkSharp.Core --version 1.0.8
 ```
 
 ---
