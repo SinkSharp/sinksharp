@@ -10,67 +10,236 @@ namespace SinkSharp.Core.Pipeline;
 ///   1. Enrich   — add properties (correlation, env, PII mask)
 ///   2. Format   — render message template (uses cached tokens)
 ///   3. PII mask — mask rendered message
-///   4. Route    — fan out to all sinks
+///   4. Route    — fan out to sinks whose per-sink minimum level is satisfied
 ///   5. Pool     — return PooledLogEvent to pool after all sinks done
 /// </summary>
 public sealed class LogPipeline
 {
-    private readonly List<IEnricher> _enrichers;
-    private readonly List<ISink>     _sinks;
-    private readonly IFormatter      _formatter;
-    private readonly bool            _hasPiiMasking;
-    private readonly Task[]?         _taskBuffer; // pre-allocated for multi-sink
+    private readonly List<IEnricher>              _enrichers;
+    private readonly List<Func<LogEvent, bool>?>? _enricherGuards; // parallel to _enrichers; null entry = always run (#8)
+    private readonly List<ISink>                  _sinks;
+    private readonly LogLevel[]                   _sinkLevels;     // parallel to _sinks; LogLevel.None = no guard
+    private readonly IFormatter                   _formatter;
+    private readonly bool                         _hasPiiMasking;
+
+    // NOTE: _taskBuffer was removed (v1.0.8).
+    // It was a shared instance field used to fan out events to multiple sinks concurrently.
+    // Because multiple drainer Tasks share one LogPipeline, two drainers could overwrite each
+    // other's task slots in the same array — a silent data race that caused wrong exceptions
+    // to propagate and pool-returns to fire while a sink was still holding the event.
+    // Fix: tasks are now allocated per ProcessAsync invocation via ArrayPool<Task> — zero
+    // shared mutable state between concurrent callers.
+
+    // Volatile count — written once at startup by RegisterEnricher, read every event on drainer thread.
+    // No lock needed on the read path: list is append-only at startup, never mutated during logging.
+    // volatile ensures drainer thread sees the latest count without a memory barrier on every read.
+    private volatile int _enricherCount;
 
     /// <summary>Creates a log pipeline with the specified enrichers, sinks, and formatter.</summary>
     public LogPipeline(
-        LogLevel               minimumLevel, // kept for API compat
+        LogLevel               minimumLevel,
         IEnumerable<IEnricher> enrichers,
         IEnumerable<ISink>     sinks,
         IFormatter             formatter)
+        : this(minimumLevel, enrichers, sinks, sinkLevels: null, formatter, enricherGuards: null)
+    { }
+
+    /// <summary>
+    /// Creates a log pipeline with per-sink minimum levels and optional conditional enrichers.
+    /// <paramref name="sinkLevels"/> is parallel to <paramref name="sinks"/>.
+    /// <paramref name="enricherGuards"/> is parallel to <paramref name="enrichers"/>; null entry = always run.
+    /// </summary>
+    public LogPipeline(
+        LogLevel                       minimumLevel,
+        IEnumerable<IEnricher>         enrichers,
+        IEnumerable<ISink>             sinks,
+        LogLevel[]?                    sinkLevels,
+        IFormatter                     formatter,
+        List<Func<LogEvent, bool>?>?   enricherGuards = null)
     {
-        _enrichers     = enrichers.ToList();
-        _sinks         = sinks.ToList();
-        _formatter     = formatter;
-        _hasPiiMasking = _enrichers.Any(e => e is PiiMaskingEnricher);
+        _enrichers      = enrichers.ToList();
+        _enricherGuards = enricherGuards;
+        _sinks          = sinks.ToList();
+        _formatter      = formatter;
+        _hasPiiMasking  = _enrichers.Any(e => e is PiiMaskingEnricher);
+        _enricherCount  = _enrichers.Count;
 
-        if (_sinks.Count > 1)
-            _taskBuffer = new Task[_sinks.Count];
-    }
-
-    /// <summary>Runs the full pipeline: enrich → format → fan-out to all sinks.</summary>
-    public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
-    {
-        // 1. Enrich
-        var bag = new PropertyBag(logEvent);
-        foreach (var enricher in _enrichers)
-            enricher.Enrich(logEvent, bag);
-
-        // 2. Format — uses cached tokens, zero parse cost
-        logEvent.RenderedMessage = _formatter.Format(logEvent);
-
-        // 3. Mask rendered message (catches PII in template literals)
-        if (_hasPiiMasking && logEvent.RenderedMessage.Length > 0)
-            logEvent.RenderedMessage = PiiMaskingEnricher.Mask(logEvent.RenderedMessage);
-
-        // 4. Route to sinks
-        switch (_sinks.Count)
+        // Build the per-sink level guard array (LogLevel.None = pass-through).
+        _sinkLevels = new LogLevel[_sinks.Count];
+        if (sinkLevels is not null)
         {
-            case 0:
-                break;
-            case 1:
-                await _sinks[0].EmitAsync(logEvent, ct);
-                break;
-            default:
-                for (var i = 0; i < _sinks.Count; i++)
-                    _taskBuffer![i] = _sinks[i].EmitAsync(logEvent, ct).AsTask();
-                await Task.WhenAll(_taskBuffer!);
-                break;
+            for (var i = 0; i < _sinks.Count && i < sinkLevels.Length; i++)
+                _sinkLevels[i] = sinkLevels[i];
         }
 
-        // 5. Return to pool if pooled
-        if (logEvent is PooledLogEvent pooled)
-            pooled.ReturnToPool();
     }
+
+    /// <summary>Runs the full pipeline: enrich → format → fan-out to all eligible sinks.</summary>
+    /// <remarks>
+    /// Exception safety guarantees (v1.0.8):
+    ///   • A sink that throws does NOT kill the drainer stripe — the exception is caught
+    ///     per-event, recorded to <see cref="SinkFailureCount"/>, and draining continues.
+    ///   • The pooled event is always returned in a finally block — no pool leak on failure.
+    ///   • Multi-sink fan-out uses ArrayPool&lt;Task&gt; allocated per-call, not a shared field,
+    ///     so concurrent drainer stripes cannot overwrite each other's task slots.
+    /// </remarks>
+    public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
+    {
+        try
+        {
+            // 1. Enrich — respects per-enricher conditional guard.
+            // _enricherCount is volatile: written once at startup, read lock-free here.
+            var bag = new PropertyBag(logEvent);
+            var enricherCount = _enricherCount;
+            for (var i = 0; i < enricherCount; i++)
+            {
+                var guard = _enricherGuards?[i];
+                if (guard is null || guard(logEvent))
+                    _enrichers[i].Enrich(logEvent, bag);
+            }
+
+            // 2. Format — uses cached tokens, zero parse cost.
+            logEvent.RenderedMessage = _formatter.Format(logEvent);
+
+            // 3. Mask rendered message (catches PII in template literals).
+            if (_hasPiiMasking && logEvent.RenderedMessage.Length > 0)
+                logEvent.RenderedMessage = PiiMaskingEnricher.Mask(logEvent.RenderedMessage);
+
+            // 4. Route to sinks — respect per-sink minimum level.
+            // LogLevel.None (6) is the sentinel for "no guard" — always pass through.
+            switch (_sinks.Count)
+            {
+                case 0:
+                    break;
+
+                case 1:
+                    if (Passes(logEvent.Level, _sinkLevels[0]))
+                    {
+                        try   { await _sinks[0].EmitAsync(logEvent, ct); }
+                        catch (OperationCanceledException) { throw; } // let OCE propagate
+                        catch (Exception ex)               { OnSinkFailure(_sinks[0], ex); }
+                    }
+                    break;
+
+                default:
+                    // Allocate task array from the pool per-invocation — NOT a shared field.
+                    // Sharing a Task[] across concurrent drainer stripes would cause one drainer
+                    // to overwrite another's slots, leading to wrong awaits and pool-use-after-free.
+                    var rentedTasks = System.Buffers.ArrayPool<Task>.Shared.Rent(_sinks.Count);
+                    var taskCount = 0;
+                    try
+                    {
+                        for (var i = 0; i < _sinks.Count; i++)
+                        {
+                            if (!Passes(logEvent.Level, _sinkLevels[i])) continue;
+                            try
+                            {
+                                rentedTasks[taskCount++] = _sinks[i].EmitAsync(logEvent, ct).AsTask();
+                            }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex) { OnSinkFailure(_sinks[i], ex); }
+                        }
+
+                        if (taskCount == 1)
+                        {
+                            try   { await rentedTasks[0]; }
+                            catch (OperationCanceledException) { throw; }
+                            catch (Exception ex) { OnSinkFailure(null, ex); }
+                        }
+                        else if (taskCount > 1)
+                        {
+                            // WhenAll on the exact slice we filled — no stale slots from prior calls.
+                            try   { await Task.WhenAll(rentedTasks[..taskCount]); }
+                            catch (OperationCanceledException) { throw; }
+                            catch (AggregateException aex)
+                            {
+                                foreach (var inner in aex.InnerExceptions)
+                                    OnSinkFailure(null, inner);
+                            }
+                            catch (Exception ex) { OnSinkFailure(null, ex); }
+                        }
+                    }
+                    finally
+                    {
+                        // Clear rented slots to avoid Task reference retention, then return.
+                        for (var i = 0; i < taskCount; i++) rentedTasks[i] = null!;
+                        System.Buffers.ArrayPool<Task>.Shared.Return(rentedTasks);
+                    }
+                    break;
+            }
+        }
+        finally
+        {
+            // 5. Always return to pool — even if a sink threw.
+            // Placed in finally so a sink exception never leaks the pooled event.
+            // All sink tasks have completed (or been caught) by this point, so the event
+            // is no longer referenced by any in-flight async operation.
+            if (logEvent is PooledLogEvent pooled)
+                pooled.ReturnToPool();
+        }
+    }
+
+    /// <summary>
+    /// Total sink exceptions caught during event processing since startup.
+    /// A non-zero value indicates one or more sinks are misbehaving.
+    /// Draining continues after each failure — the stripe is never killed by a single bad sink.
+    /// </summary>
+    public long SinkFailureCount => System.Threading.Interlocked.Read(ref _sinkFailureCount);
+    private long _sinkFailureCount;
+
+    private void OnSinkFailure(ISink? sink, Exception ex)
+    {
+        System.Threading.Interlocked.Increment(ref _sinkFailureCount);
+        // Write to stderr — we cannot log to ourselves, and we must not throw.
+        // Callers can poll SinkFailureCount and expose it via health checks or metrics.
+        try
+        {
+            Console.Error.WriteLine(
+                $"[SinkSharp] Sink '{sink?.Name ?? "unknown"}' threw during EmitAsync: {ex.GetType().Name}: {ex.Message}");
+        }
+        catch { /* stderr write failed — swallow, never throw from pipeline */ }
+    }
+
+    /// <summary>
+    /// Adds an enricher to the pipeline after construction.
+    /// Thread-safe — uses a lock so drainer thread never sees a partial list.
+    /// For HTTP context enrichers (RequestId, ElapsedMs, RequestPath, UserContext)
+    /// use <see cref="RegisterHttpContextEnricher"/> instead — those must capture
+    /// on the caller thread, not the drainer thread.
+    /// </summary>
+    public void RegisterEnricher(IEnricher enricher, Func<LogEvent, bool>? when = null)
+    {
+        // Lock only on write — startup only, never called during logging.
+        // After adding, update the volatile count so the drainer thread sees the new enricher
+        // on its next event without needing a lock on its read path.
+        lock (_enrichers)
+        {
+            _enrichers.Add(enricher);
+            if (_enricherGuards is not null)
+                _enricherGuards.Add(when);
+            _enricherCount = _enrichers.Count; // volatile write — drainer sees it immediately
+        }
+    }
+
+    /// <summary>
+    /// Registers a caller-thread capture for HTTP context values (RequestId, ElapsedMs,
+    /// RequestPath, UserContext etc.). The <paramref name="capture"/> delegate runs on
+    /// the HTTP request thread inside <c>BuildEvent</c> — before the event is enqueued —
+    /// so it can safely read <c>IHttpContextAccessor.HttpContext</c> which uses AsyncLocal
+    /// and is null on the background drainer thread.
+    /// The accessor is closed over in the lambda; Core has no HTTP dependency.
+    /// </summary>
+    public static void RegisterHttpContextEnricher(Action<LogEvent> capture)
+        => SinkSharpLogger.RegisterCallerCapture(capture);
+
+    /// <summary>
+    /// Returns true if <paramref name="eventLevel"/> satisfies the per-sink guard.
+    /// <see cref="LogLevel.None"/> is the sentinel for "no guard" — always passes.
+    /// </summary>
+    [System.Runtime.CompilerServices.MethodImpl(
+        System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool Passes(LogLevel eventLevel, LogLevel sinkLevel)
+        => sinkLevel == LogLevel.None || eventLevel >= sinkLevel;
 
     /// <summary>Flushes all sinks, ensuring any buffered data is written.</summary>
     public async ValueTask FlushAllAsync(CancellationToken ct = default)

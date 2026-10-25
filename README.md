@@ -12,15 +12,20 @@
 
 | Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path no enrichers | 435 ns | 1,742 ns | **4.0× faster** |
-| Hot path all enrichers | 473 ns | 1,742 ns | **3.7× faster** |
-| P99 mixed load | 444 ns | 2,009 ns | **4.5× faster** |
-| Allocation 3 props | 412 B | 473 B | **13% less** |
-| Lock contentions 32 threads | 0 | 207 | **Zero vs 207** |
-| Caller blocked by slow sink | No (430 ns) | Yes | **Async isolated** |
-| Sustained 8 threads | 2,522 μs | 4,371 μs | **1.7× faster** |
-
-See [benchmarks/README.md](benchmarks/README.md) for full details.
+| Hot path no enrichers | **843 ns** | 2,672 ns | **3.2× faster** |
+| Hot path all enrichers (PII + Corr + Env) | **795 ns** | 2,672 ns | **3.4× faster** |
+| Hot path Error (critical channel) | **835 ns** | 2,672 ns | **3.2× faster** |
+| IsEnabled fast-exit (below min level) | **6 ns** | — | zero allocation |
+| P99 mean — mixed load (80% Info/15% Warn/5% Error) | **1.33 µs** | 2.82 µs | **2.1× faster** |
+| P95 tail — mixed load | **1.82 µs** | 3.70 µs | **2.0× lower tail** |
+| Allocation 0 props | **80 B** | 161 B | **50% less** |
+| Allocation 1 prop | **299 B** | 361 B | **17% less** |
+| Allocation 3 props | **341 B** | 473 B | **28% less** |
+| Lock contentions @ 4 threads (ConcurrentThroughputBenchmark) | **~0** | 1,575 | **Near-zero** |
+| Backpressure — caller with 10ms SlowSink | **715 ns** | blocked | **Caller never waits** |
+| Concurrent producers 4 threads × 1,000 events | **3,098 µs** | 4,682 µs | **1.5× faster** |
+| Concurrent producers 8 threads × 1,000 events | **6,657 µs** | 8,747 µs | **1.3× faster** |
+| E2E durability — events lost (all 9 sink/producer combinations) | **0** | — | **Zero loss verified** |
 
 ---
 
@@ -52,8 +57,8 @@ var logger = SinkSharpBuilder
     .WithCorrelationId()
     .WithEnvironment("MyApp", "Production")
     .WithPiiMasking()
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl"))
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)    // everything
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning)  // disk: warnings+
     .BuildLogger("MyApp");
 
 logger.LogInformation("Order {OrderId} placed by {Customer}", 42, "alice@example.com");
@@ -70,15 +75,21 @@ builder.Services.AddSinkSharp(options => options
     .WithCorrelationId()
     .WithEnvironment("MyApp", builder.Environment.EnvironmentName)
     .WithPiiMasking()
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl")));
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
+
+// One-line correlation middleware — ASP.NET Core Web API / Minimal API only.
+// Reads X-Correlation-Id header, generates if missing, sets CorrelationContext,
+// writes response header. Replaces the manual app.Use() block.
+// Worker Services and Console Apps: use CorrelationContext.Use(id) directly in your code.
+app.UseSinkSharp();
 ```
 
 ---
 
 ## Dashboard
 
-SinkSharp includes an embedded real-time log dashboard — **free alternative to Seq ($500/yr)**.
+SinkSharp includes an embedded real-time log dashboard — free, included with the package, no separate licence required.
 Mounts on your existing ASP.NET Core app at the same host and port. No extra process, no extra port.
 
 ### Features
@@ -92,16 +103,20 @@ Mounts on your existing ASP.NET Core app at the same host and port. No extra pro
 - 📊 Queue stats — pending / processed / dropped (polled every 2s)
 - 🛡️ PII masked values displayed correctly
 - ⏱️ Time filter — All / last 5m / 30m / 1h
-- 📥 Export visible events as JSON
+- 📥 Export visible events as JSON or CSV
+- 🔡 Regex search toggle — switch between plain text and RegExp search
+- 🔁 Reconnect indicator — shows retry count during SignalR reconnect
 - 🌙 Dark / light theme toggle
 - 🌐 Works with `UsePathBase()`, reverse proxy, Kubernetes ingress
+- 📋 Copy correlation ID to clipboard — ⧉ button in detail panel
+- 🔗 Shareable URL with filters — paste pre-filtered view to a colleague
 - 🔐 Auth: bearer JWT, shared token, IP allowlist, Basic auth
 
 ### Install
 
 ```bash
-dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.Dashboard --prerelease
+dotnet add package SinkSharp.Core --version 1.0.8
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.4
 ```
 
 ### Option 1 — Single pod / local dev (Web API / Minimal API)
@@ -112,8 +127,8 @@ DashboardSink dashSink = null!;
 // 1. Register SinkSharp with dashboard sink
 builder.Services.AddSinkSharp(options => options
     .WithDashboard(out dashSink)
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl")));
+    .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
 
 // 2. Register dashboard DI (in-memory SignalR — single pod)
 builder.Services.AddSinkSharpDashboard(dashSink);
@@ -173,6 +188,10 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard");
 app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
     opts.RequireAuthorization("AdminOnly"));  // your policy in AddAuthorization()
 
+// Role check — inline, no named policy needed
+app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    opts.RequireRole("Admin", "DevOps"));
+
 // Shared token — simple password, no auth middleware needed
 app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
     opts.UseToken(builder.Configuration["Dashboard:Token"]));
@@ -193,11 +212,14 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 **How bearer mode works:** The dashboard page always loads — no 401, no blocked page.
 Without a valid token the page opens but shows no log events (same "Waiting…" state).
 User pastes their JWT once → stored in `sessionStorage` → SignalR connects with
-`accessTokenFactory` → ASP.NET validates JWT → events stream. Token expiry is detected
-from the JWT `exp` claim — the token bar reappears automatically 60s before expiry.
+`accessTokenFactory` → ASP.NET validates JWT → events stream in real time without a page refresh.
+Token expiry is detected from the JWT `exp` claim — the token bar reappears automatically 60s before expiry.
 
 > See [src/SinkSharp.Sinks.Dashboard/README.md](src/SinkSharp.Sinks.Dashboard/README.md)
 > for full architecture, multi-pod setup, path prefix config, and auth details.
+>
+> See [SinkSharp.DashboardAuthSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.DashboardAuthSample)
+> for a runnable project showing all auth modes with working code.
 
 ---
 
@@ -238,17 +260,49 @@ builder.Services.AddSinkSharp(options => options
     .MinimumLevelFor("Microsoft.AspNetCore", LogLevel.Warning)
     .MinimumLevelFor("System", LogLevel.Error)
 
-    // Built-in enrichers
+    // Built-in enrichers — work in all project types
     .WithCorrelationId()                          // AsyncLocal correlation ID
-    .WithEnvironment("MyApp", "Production")       // AppName + EnvironmentName
+    .WithEnvironment("MyApp", "Production")       // AppName, Environment, MachineName
+    .WithMachineName()                            // MachineName only (skip WithEnvironment)
     .WithPiiMasking()                             // email/phone/card masking
     .WithAzureContext()                           // region, resource group, pod
 
-    // Sinks
-    .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs/app.jsonl"))
-    .WithDashboard(out dashSink)                  // real-time web dashboard
+    // HTTP context enrichers — Web API / Minimal API only
+    .WithRequestId(accessor)                      // RequestId from HttpContext.TraceIdentifier
+    .WithUserContext(accessor)                    // UserId, UserName, UserRole (authenticated only)
+    .WithRequestPath(accessor)                    // HttpMethod + RequestPath
+    .WithElapsedTime(accessor)                    // ElapsedMs since request start
+
+    // Structured filter — drops events before enqueue, zero allocation for dropped events
+    .Filter(e => !e.MessageTemplate.Contains("health"))  // drop health check noise
+    .Filter(e => e.Level >= LogLevel.Warning ||
+                 e.Category.StartsWith("MyApp"))         // composite condition
+
+    // Conditional enrichment — enricher only runs when predicate returns true
+    // Example: only stamp the current UTC timestamp on Warning+ events (skip Debug/Info)
+    .WithEnricher(new TimestampEnricher(), when: e => e.Level >= LogLevel.Warning)
+    // TimestampEnricher is defined in SinkSharp.AdvancedEnricherSample — implement IEnricher
+    // and add bag.AddOrUpdate("UtcTimestamp", DateTime.UtcNow.ToString("O"));
+
+    // Sinks with per-sink minimum level
+    .WriteTo(new ColoredConsoleSink(),                   LogLevel.Debug)
+    .WriteTo(new RollingFileSink("logs/app.jsonl"),      LogLevel.Warning)
+    .WithDashboard(out dashSink,                         LogLevel.Information)
 );
+
+// One-line middleware (Web API / Minimal API): X-Correlation-Id + ElapsedTime stopwatch
+app.UseSinkSharp();
+
+// HTTP context enrichers — add AddHttpContextAccessor() first, then register what you need
+builder.Services.AddHttpContextAccessor();   // required — register this before any enricher below
+builder.Services.AddSinkSharpRequestId();   // stamps RequestId
+builder.Services.AddSinkSharpRequestPath(); // stamps HttpMethod + RequestPath
+builder.Services.AddSinkSharpElapsedTime(); // stamps ElapsedMs since request start
+builder.Services.AddSinkSharpUserContext(); // stamps UserId, UserName, UserRole
+
+// Dynamic level at runtime — no restart needed
+SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.Debug);  // enable debug temporarily
+SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None);   // restore startup level
 ```
 
 ---
@@ -257,18 +311,20 @@ builder.Services.AddSinkSharp(options => options
 
 | Sample | What it shows |
 |---|---|
-| [SinkSharp.Sample](samples/SinkSharp.Sample) | Console app, no DI |
-| [SinkSharp.WebApiSample](samples/SinkSharp.WebApiSample) | Web API with MEL |
-| [SinkSharp.WorkerSample](samples/SinkSharp.WorkerSample) | Background Worker |
-| [SinkSharp.MinimalApiSample](samples/SinkSharp.MinimalApiSample) | Minimal API |
-| [SinkSharp.MultiPodSample](samples/SinkSharp.MultiPodSample) | Redis multi-pod + all auth options |
-| [SinkSharp.AzureSample](samples/SinkSharp.AzureSample) | Azure context enricher + AKS deploy |
-| [SinkSharp.CustomSinkSample](samples/SinkSharp.CustomSinkSample) | Custom sink implementation |
-| [SinkSharp.CustomEnricherSample](samples/SinkSharp.CustomEnricherSample) | Custom enricher |
-| [SinkSharp.MultiSinkSample](samples/SinkSharp.MultiSinkSample) | Console + File + Dashboard |
-| [SinkSharp.HealthCheckSample](samples/SinkSharp.HealthCheckSample) | ASP.NET health check integration |
-| [SinkSharp.ScopedLoggingSample](samples/SinkSharp.ScopedLoggingSample) | Scoped logging with ILogger |
-| [SinkSharp.AspNetSample](samples/SinkSharp.AspNetSample) | Full ASP.NET Core integration |
+| [SinkSharp.AdvancedEnricherSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.AdvancedEnricherSample) | All v1.1 enrichers, filter, conditional enrichment, runtime level |
+| [SinkSharp.Sample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.Sample) | Console app, no DI |
+| [SinkSharp.WebApiSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.WebApiSample) | Web API with MEL |
+| [SinkSharp.WorkerSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.WorkerSample) | Background Worker |
+| [SinkSharp.MinimalApiSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.MinimalApiSample) | Minimal API |
+| [SinkSharp.MultiPodSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.MultiPodSample) | Redis multi-pod + all auth options |
+| [SinkSharp.AzureSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.AzureSample) | Azure context enricher + AKS deploy |
+| [SinkSharp.CustomSinkSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.CustomSinkSample) | Custom sink implementation |
+| [SinkSharp.CustomEnricherSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.CustomEnricherSample) | Custom enricher |
+| [SinkSharp.MultiSinkSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.MultiSinkSample) | Console + File + Dashboard |
+| [SinkSharp.HealthCheckSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.HealthCheckSample) | ASP.NET health check integration |
+| [SinkSharp.ScopedLoggingSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.ScopedLoggingSample) | Scoped logging with ILogger |
+| [SinkSharp.AspNetSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.AspNetSample) | Full ASP.NET Core integration |
+| [SinkSharp.DashboardAuthSample](https://github.com/SinkSharp/SinkSharp-Logging-Samples/tree/main/SinkSharp.DashboardAuthSample) | All dashboard auth modes |
 
 Full runnable samples: [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples)
 

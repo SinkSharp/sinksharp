@@ -9,11 +9,16 @@ using SinkSharp.Core.Enrichers;
 using SinkSharp.Sinks.Console;
 using SinkSharp.Sinks.Dashboard;
 using SinkSharp.Sinks.File;
+using SinkSharp.Core.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // ── SinkSharp setup ───────────────────────────────────────────
 DashboardSink dashSink = null!;
+
+// Required for AddSinkSharpRequestId, AddSinkSharpRequestPath,
+// AddSinkSharpElapsedTime, AddSinkSharpUserContext
+builder.Services.AddHttpContextAccessor();
 
 builder.Services.AddSinkSharpWithHealth(options => options
     .MinimumLevel(LogLevel.Information)
@@ -22,12 +27,24 @@ builder.Services.AddSinkSharpWithHealth(options => options
     .WithCorrelationId()
     .WithEnvironment(builder.Environment.ApplicationName,
                      builder.Environment.EnvironmentName)
+    .WithMachineName()   // standalone machine/pod name (also in WithEnvironment above — shows the API)
     .WithPiiMasking()
+    // Drop health check noise — never reaches any sink
+    .Filter(e => !e.MessageTemplate.Contains("health", StringComparison.OrdinalIgnoreCase))
+    // Dashboard: Information+ (default — no extra filter needed here)
     .WithDashboard(out dashSink)
+    // Console: global minimum (Information+)
     .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs", "SinkSharp.WebApi")));
+    // File: Warning+ only — keeps production log files small and actionable
+    .WriteTo(new RollingFileSink("logs", "SinkSharp.WebApi"), LogLevel.Warning));
 
 builder.Services.AddSinkSharpDashboard(dashSink);
+
+// ── HTTP context enrichers (optional — add only what you need) ────────────
+builder.Services.AddSinkSharpRequestId();    // stamps RequestId on every request
+builder.Services.AddSinkSharpRequestPath();  // stamps HttpMethod + RequestPath
+builder.Services.AddSinkSharpElapsedTime();  // stamps ElapsedMs since request start
+
     // ── Multi-pod option — uncomment when running 2+ Kubernetes replicas ─────────
     // Requires: dotnet add package Microsoft.AspNetCore.SignalR.StackExchangeRedis
     // builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
@@ -38,16 +55,8 @@ builder.Services.AddSinkSharpDashboard(dashSink);
 
 var app = builder.Build();
 
-// ── Correlation ID middleware ─────────────────────────────────
-app.Use(async (ctx, next) =>
-{
-    var id = ctx.Request.Headers["X-Correlation-Id"]
-                        .FirstOrDefault()
-               ?? Guid.NewGuid().ToString("N")[..12];
-    using var _ = CorrelationContext.Use(id);
-    ctx.Response.Headers["X-Correlation-Id"] = id;
-    await next();
-});
+// ── Correlation middleware ──────────────────────────────────────────────────
+app.UseSinkSharp();
 
 // ── Mount dashboard — same host, same port ────────────────────
 // https://localhost:5001/sinksharp/dashboard       ← UI

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SinkSharp.Sinks.Dashboard;
 using SinkSharp.Sinks.Dashboard.Hubs;
 using SinkSharp.Sinks.Dashboard.Models;
 using SinkSharp.Sinks.Dashboard.Server;
@@ -34,7 +35,7 @@ public sealed class DashboardServer : IAsyncDisposable
     private readonly SinkSharp.Core.Queue.AsyncLogQueue? _queue;
 
     /// <summary>Creates a standalone dashboard server on the given port.</summary>
-    /// <param name="sink">The <see cref="DashboardSink"/> from <see cref="DashboardExtensions.WithDashboard"/>.</param>
+    /// <param name="sink">The <see cref="DashboardSink"/> from <see cref="DashboardExtensions.WithDashboard(SinkSharp.Core.SinkSharpBuilder, out DashboardSink, int)"/>.</param>
     /// <param name="port">Port to listen on. Default: 5341.</param>
     /// <param name="queue">
     /// The <see cref="SinkSharp.Core.Queue.AsyncLogQueue"/> from the host — required for stats
@@ -62,6 +63,8 @@ public sealed class DashboardServer : IAsyncDisposable
         builder.Services.AddSignalR();
         builder.Services.AddSingleton(_sink.Buffer);
         builder.Services.AddSingleton(_sink);
+        // DashboardTokenStore is required by LogHub — null = open access (no token auth)
+        builder.Services.AddSingleton(new DashboardTokenStore(null));
 
         _app = builder.Build();
 
@@ -70,7 +73,8 @@ public sealed class DashboardServer : IAsyncDisposable
         _app.MapGet("/stats", (DashboardSink s) => Results.Json(new DashboardStats
         {
             TotalEnqueued  = s.QueueStats?.TotalEnqueued  ?? 0,
-            TotalProcessed = s.QueueStats?.TotalProcessed ?? 0,
+            TotalProcessed  = s.QueueStats?.TotalProcessed ?? 0,
+            BufferCapacity  = _sink.Buffer.Capacity,
             TotalDropped   = s.QueueStats?.TotalDropped   ?? 0,
             PendingInQueue = s.QueueStats?.PendingCount   ?? 0,
             ErrorCount     = s.Buffer.ErrorCount,
@@ -79,10 +83,12 @@ public sealed class DashboardServer : IAsyncDisposable
             UptimeSeconds  = s.UptimeSeconds,
         }));
 
-        // Standalone server — paths are relative (no prefix)
+        // Standalone server — paths are relative (no prefix), no auth configured
         _app.MapGet("/", () =>
             Results.Content(
-                DashboardHtml.Content.Replace("__SINKSHARP_PATH__", ""),
+                DashboardHtml.Content
+                    .Replace("__SINKSHARP_PATH__", "")
+                    .Replace("__AUTH_MODE__", "none"),
                 "text/html"));
 
         var hubCtx = _app.Services.GetRequiredService<IHubContext<LogHub>>();

@@ -9,6 +9,7 @@ using BenchmarkDotNet.Jobs;
 using Microsoft.Extensions.Logging;
 using SinkSharp.Core;
 using SinkSharp.Core.Enrichers;
+using SinkSharp.Core.Queue;
 using Serilog;
 
 namespace SinkSharp.Benchmarks;
@@ -43,42 +44,35 @@ public class HotPathBenchmark
     private Serilog.ILogger _serilogLogger      = null!;
     private Microsoft.Extensions.Logging.ILogger _melNullLogger = null!;
 
+    // Store the actual queues so GlobalCleanup can drain and dispose them.
+    // Previously Cleanup() created a NEW builder+queue (leaving the measured queues running).
+    private readonly List<AsyncLogQueue> _queues = [];
+
     private string _serilogLogPath = null!;
 
     [GlobalSetup]
     public void Setup()
     {
         // SinkSharp — no enrichers (pure enqueue cost)
-        _loggerNoEnrichers = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Information)
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.NoEnrichers");
+        var b1 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Information).WriteTo(new NullSink());
+        _queues.Add(b1.GetQueue());
+        _loggerNoEnrichers = b1.BuildLogger("Bench.NoEnrichers");
 
         // SinkSharp — correlation ID enricher
-        _loggerWithCorr = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Information)
-            .WithCorrelationId()
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.Correlation");
+        var b2 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Information).WithCorrelationId().WriteTo(new NullSink());
+        _queues.Add(b2.GetQueue());
+        _loggerWithCorr = b2.BuildLogger("Bench.Correlation");
 
         // SinkSharp — all enrichers
-        _loggerAllEnrichers = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Information)
-            .WithCorrelationId()
-            .WithEnvironment("Benchmark", "Test")
-            .WithPiiMasking()
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.AllEnrichers");
+        var b3 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Information)
+            .WithCorrelationId().WithEnvironment("Benchmark", "Test").WithPiiMasking().WriteTo(new NullSink());
+        _queues.Add(b3.GetQueue());
+        _loggerAllEnrichers = b3.BuildLogger("Bench.AllEnrichers");
 
         // SinkSharp — minimum level higher than what we log (tests IsEnabled fast-exit)
-        _loggerBelowMin = SinkSharpBuilder
-            .Create()
-            .MinimumLevel(LogLevel.Warning)
-            .WriteTo(new NullSink())
-            .BuildLogger("Bench.BelowMin");
+        var b4 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Warning).WriteTo(new NullSink());
+        _queues.Add(b4.GetQueue());
+        _loggerBelowMin = b4.BuildLogger("Bench.BelowMin");
 
         // Serilog — plain buffered file sink (no async wrapper dependency needed)
         // Use unique filename per process to avoid cross-process file locking
@@ -98,11 +92,17 @@ public class HotPathBenchmark
     [GlobalCleanup]
     public async Task Cleanup()
     {
-        // Close Serilog logger instance (not the static Log.Logger)
+        // Drain and dispose the actual queues used by the benchmark loggers.
+        // Previously this called SinkSharpBuilder.Create().GetQueue().DisposeAsync()
+        // which created and disposed a NEW empty queue, leaving the measured queues
+        // running with unprocessed events until the BDN process exited.
+        foreach (var q in _queues)
+            await q.DrainAndStopAsync(TimeSpan.FromSeconds(10));
+
+        // Close Serilog logger instance (not the static Log.Logger).
         (_serilogLogger as IDisposable)?.Dispose();
-        // Don't delete the file — temp files are cleaned by OS
-        // and cross-process deletion causes file-locked errors in BenchmarkDotNet
-        await SinkSharpBuilder.Create().GetQueue().DisposeAsync();
+        // Don't delete the temp log file — cross-process deletion causes
+        // file-locked errors in BenchmarkDotNet's multi-launch mode.
     }
 
     // ── Baselines ──────────────────────────────────────────────────────────
@@ -146,17 +146,38 @@ public class HotPathBenchmark
 }
 
 /// <summary>
-/// Concurrent throughput — simulates multiple ASP.NET threads hitting the logger.
+/// Concurrent throughput — N threads log simultaneously; measures only logging cost.
+///
+/// DESIGN: threads are pre-created and parked at a ManualResetEventSlim barrier
+/// in [IterationSetup]. The [Benchmark] method fires the barrier and waits on a
+/// CountdownEvent — so BDN times only the log work, not Task.Run() / thread-pool
+/// scheduling overhead. That overhead was the flaw in the previous Task.WhenAll
+/// design: at P=8 it spawned 16,384 × 8 = 131,072 Task.Run() calls per run,
+/// generating Gen2 GC pressure that swamped the measurement.
+///
+/// Each thread logs 1,000 events. The benchmark measures wall-clock time for all
+/// N threads to finish — directly comparable across InvocationCount repetitions
+/// because the same threads are reused (barrier resets each iteration).
 /// </summary>
-[Config(typeof(BenchmarkConfig))]
+[Config(typeof(ConcurrentConfig))]
 [MemoryDiagnoser]
 [ThreadingDiagnoser]
 public class ConcurrentThroughputBenchmark
 {
-    private SinkSharpLogger _logger = null!;
+    private SinkSharpLogger      _logger      = null!;
+    private Serilog.ILogger      _serilog     = null!;
+    private string               _serilogPath = null!;
 
     [Params(1, 4, 8, 16)]
     public int ThreadCount;
+
+    // Pre-created thread state — reset each iteration via IterationSetup
+    private Thread[]              _ssThreads  = null!;
+    private Thread[]              _serThreads = null!;
+    private ManualResetEventSlim  _ssGo       = null!;
+    private ManualResetEventSlim  _serGo      = null!;
+    private CountdownEvent        _ssDone     = null!;
+    private CountdownEvent        _serDone    = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -167,18 +188,105 @@ public class ConcurrentThroughputBenchmark
             .WithCorrelationId()
             .WriteTo(new NullSink())
             .BuildLogger("Bench.Concurrent");
+
+        _serilogPath = Path.Combine(
+            Path.GetTempPath(), $"serilog-concurrent-{Guid.NewGuid():N}.log");
+        _serilog = new Serilog.LoggerConfiguration()
+            .MinimumLevel.Information()
+            .WriteTo.File(_serilogPath, buffered: true,
+                flushToDiskInterval: TimeSpan.FromSeconds(60))
+            .CreateLogger();
     }
 
-    [Benchmark(Description = "Concurrent Log() calls across N threads")]
-    public void ConcurrentLog()
+    [IterationSetup]
+    public void IterSetup()
     {
-        var tasks = Enumerable.Range(0, ThreadCount).Select(_ => Task.Run(() =>
+        // Fresh barrier and countdown per iteration; threads are parked waiting.
+        _ssGo   = new ManualResetEventSlim(false);
+        _serGo  = new ManualResetEventSlim(false);
+        _ssDone = new CountdownEvent(ThreadCount);
+        _serDone = new CountdownEvent(ThreadCount);
+
+        _ssThreads = new Thread[ThreadCount];
+        for (var t = 0; t < ThreadCount; t++)
         {
-            for (int i = 0; i < 1_000; i++)
-                _logger.Log(LogLevel.Information,
-                    "Request {Id} done in {Ms}ms", i, 42);
-        }));
-        Task.WhenAll(tasks).GetAwaiter().GetResult();
+            var logger = _logger;
+            var go     = _ssGo;
+            var done   = _ssDone;
+            _ssThreads[t] = new Thread(() =>
+            {
+                go.Wait();
+                for (var i = 0; i < 1_000; i++)
+                    logger.Log(LogLevel.Information,
+                        "Request {Id} done in {Ms}ms", i, 42);
+                done.Signal();
+            }) { IsBackground = true };
+            _ssThreads[t].Start();
+        }
+
+        _serThreads = new Thread[ThreadCount];
+        for (var t = 0; t < ThreadCount; t++)
+        {
+            var serilog = _serilog;
+            var go      = _serGo;
+            var done    = _serDone;
+            _serThreads[t] = new Thread(() =>
+            {
+                go.Wait();
+                for (var i = 0; i < 1_000; i++)
+                    serilog.Information("Request {Id} done in {Ms}ms", i, 42);
+                done.Signal();
+            }) { IsBackground = true };
+            _serThreads[t].Start();
+        }
+    }
+
+    [IterationCleanup]
+    public void IterCleanup()
+    {
+        // Unblock any threads that didn't run (shouldn't happen but keeps threads clean).
+        _ssGo.Set();
+        _serGo.Set();
+        foreach (var t in _ssThreads)  t.Join(500);
+        foreach (var t in _serThreads) t.Join(500);
+        _ssDone.Dispose();
+        _serDone.Dispose();
+    }
+
+    [GlobalCleanup]
+    public void GlobalCleanup() => (_serilog as IDisposable)?.Dispose();
+
+    [Benchmark(Baseline = true, Description = "SinkSharp — N pre-created threads log 1k events each")]
+    public void ConcurrentLog_SinkSharp()
+    {
+        _ssGo.Set();          // release all threads simultaneously
+        _ssDone.Wait();       // wait until all are done
+    }
+
+    [Benchmark(Description = "Serilog — N pre-created threads log 1k events each")]
+    public void ConcurrentLog_Serilog()
+    {
+        _serGo.Set();
+        _serDone.Wait();
+    }
+
+    private sealed class ConcurrentConfig : ManualConfig
+    {
+        public ConcurrentConfig()
+        {
+            // InvocationCount=1: each invocation uses the pre-created threads.
+            // Warmup=3 iterations lets threads reach steady state before measuring.
+            AddJob(Job.Default
+                .WithWarmupCount(3)
+                .WithIterationCount(10)
+                .WithInvocationCount(1)
+                .WithUnrollFactor(1));
+
+            AddColumn(StatisticColumn.P95);
+            AddColumn(StatisticColumn.Max);
+            AddDiagnoser(MemoryDiagnoser.Default);
+            AddDiagnoser(ThreadingDiagnoser.Default);
+        }
     }
 }
 

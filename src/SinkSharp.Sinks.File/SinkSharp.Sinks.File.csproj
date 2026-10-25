@@ -2,29 +2,29 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.File</PackageId>
-    <Version>1.0.0</Version>
-    <Description>Rolling daily JSONL file sink for SinkSharp. Compact Log Event Format (CLEF) compatible. Errors flush immediately; Info/Debug buffered for throughput.</Description>
+    <Version>1.0.2</Version>
+    <Description>Rolling daily JSONL file sink for SinkSharp. Compact Log Event Format (CLEF) compatible. Every write flushed immediately to disk.</Description>
     <PackageTags>logging sinksharp file sink jsonl clef rolling structured-logging dotnet9</PackageTags>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
-    <RepositoryUrl>https://github.com/SinkSharp/sinksharp</RepositoryUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
-    <PackageReleaseNotes>
+<PackageReleaseNotes>
+v1.0.2 — Documentation update
+• README updated with v1.0.8 Core compatibility note and updated install commands
+• No functional changes — safe to upgrade from 1.0.1
+v1.0.1 — Bug fix
+• Log events now appear on disk immediately — every write is flushed to disk; previously Info/Debug/Warning events were buffered and only visible after Error/Critical or app stop
 v1.0.0 — Initial release
-• Striped async channel queue (one per CPU core)
-• MessageTemplate caching — zero parse cost after first call
-• LogEvent object pool — reduced GC pressure
-• Built-in PII masking (email, credit card, SSN, phone)
-• Correlation ID auto-propagation via AsyncLocal
-• Per-category log level overrides
-• MEL ILogger&lt;T&gt; compatible — no code changes needed
-• Full GitHub Actions Trusted Publishing support
-See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+• Rolling daily JSONL output — logs/appname-yyyy-MM-dd.jsonl
+• Immediate flush for Error / Critical events
+• CLEF-compatible structured output
+See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

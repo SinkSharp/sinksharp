@@ -194,6 +194,7 @@ public static class DashboardMiddlewareExtensions
                 ErrorCount     = buf.ErrorCount,
                 WarnCount      = buf.WarnCount,
                 InfoCount      = buf.InfoCount,
+                BufferCapacity = buf.Capacity,
                 UptimeSeconds  = s.UptimeSeconds,
             }));
 

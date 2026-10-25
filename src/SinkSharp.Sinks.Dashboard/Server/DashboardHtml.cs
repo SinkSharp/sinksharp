@@ -131,6 +131,9 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .srch-icon{color:var(--muted);flex-shrink:0}
 .srch-icon svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #search-input{background:none;border:none;outline:none;color:var(--text);font-size:11.5px;flex:1;font-family:var(--sans)}
+.regex-btn{background:none;border:1px solid var(--border);border-radius:3px;padding:0 5px;font-size:10px;font-family:var(--mono);cursor:pointer;color:var(--text2);line-height:1.6;margin-right:4px}
+.regex-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff}
+.regex-btn.invalid{border-color:var(--err);color:var(--err)}
 #search-input::placeholder{color:var(--muted)}
 .srch-tags{display:flex;gap:4px;align-items:center;flex-wrap:nowrap}
 .srch-tag{display:flex;align-items:center;gap:3px;padding:2px 6px;background:rgba(99,102,241,.13);border:1px solid rgba(99,102,241,.25);border-radius:3px;font-size:10px;color:var(--accent2);white-space:nowrap;cursor:default}
@@ -203,8 +206,12 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .d-grid{display:grid;grid-template-columns:110px 1fr;gap:3px 10px;margin-bottom:10px}
 .d-k{font-size:10.5px;color:var(--text2);align-self:start;padding-top:1px}
 .d-v{font-size:10.5px;color:var(--text);font-family:var(--mono);word-break:break-all;min-width:0}
+.d-v.corr-wrap{display:flex;align-items:center;gap:4px}
 .d-v.corr{color:var(--accent2);cursor:pointer;text-decoration:underline dotted}
 .d-v.corr:hover{color:var(--accent3)}
+.corr-copy{background:none;border:1px solid var(--border);border-radius:3px;padding:0 4px;font-size:11px;cursor:pointer;color:var(--text2);line-height:1.4}
+.corr-copy:hover{background:var(--hover-bg);color:var(--text)}
+.corr-copied{color:var(--ok)!important}
 .d-sect{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:600;margin:8px 0 4px}
 .prop-tbl{display:grid;grid-template-columns:130px 1fr;gap:0;width:100%}
 .prop-row{display:contents}
@@ -258,7 +265,11 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     </button>
     <button class="tb-btn" onclick="exportLogs()" title="Export visible logs as JSON" style="color:var(--accent2);border-color:rgba(99,102,241,.35)">
       <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      Export
+      JSON
+    </button>
+    <button class="tb-btn" onclick="exportCsv()" title="Export visible logs as CSV" style="color:var(--accent2);border-color:rgba(99,102,241,.35)">
+      <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      CSV
     </button>
     <button class="tb-btn" id="btn-token-clear" onclick="clearToken()" style="display:none" title="Clear token">
       🔑 Token ✕
@@ -349,7 +360,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     </div>
 
     <div class="sb-foot">
-      <div class="sb-ver" id="sb-ver">v1.0.5-preview</div>
+      <div class="sb-ver" id="sb-ver">v1.0.8</div>
     </div>
   </div>
 
@@ -362,6 +373,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
         <div class="srch-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg></div>
         <input id="search-input" placeholder="Search message, service, correlation ID…"
                oninput="applySearch()"/>
+        <button id="regex-toggle" class="regex-btn" onclick="toggleRegex()" title="Toggle regex search (.*)" aria-label="Toggle regex">.*</button>
         <div class="srch-tags" id="srch-tags"></div>
       </div>
       <div id="time-filter">
@@ -425,7 +437,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <span class="ft-item">Showing: <b id="ft-show">0</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v1.0.3 · Dashboard v1.0.6-preview</span>
+  <span class="ft-item right">SinkSharp v1.0.8 · Dashboard v1.0.4</span>
 </div>
 
 <script>
@@ -531,7 +543,10 @@ function buildConnection() {
     }
     if (AUTH_MODE === 'bearer') {
         return new signalR.HubConnectionBuilder()
-            .withUrl(hubUrl, { accessTokenFactory: () => token })
+            // accessTokenFactory is called on EVERY connect/reconnect attempt.
+            // Must read from sessionStorage each time so a refreshed token
+            // is picked up automatically on reconnect after expiry.
+            .withUrl(hubUrl, { accessTokenFactory: () => getToken() })
             .withAutomaticReconnect().build();
     }
     return new signalR.HubConnectionBuilder()
@@ -552,9 +567,11 @@ let activeLevel  = '';
 let activeSvc    = '';
 let corrFilter   = '';
 let searchTerm   = '';
+let regexMode    = false;
+let compiledRegex = null;
 let pendingCount = 0;
 let activeDetailTab = 'tab-details';
-
+let bufCap = 500;
 const statsUrl = window.location.pathname.replace(/\/$/, '') + '/stats';
 
 // ══════════════════════════════════════════════════════════════════════
@@ -578,8 +595,16 @@ conn.on('log', e => {
     }
 });
 
-conn.onreconnecting(() => setStatus('Reconnecting…', 'var(--wrn)'));
-conn.onreconnected(() => setStatus('Live', 'var(--inf)'));
+let _reconnectCount = 0;
+conn.onreconnecting(err => {
+    _reconnectCount++;
+    setStatus('Reconnecting (attempt ' + _reconnectCount + ')…', 'var(--wrn)');
+});
+conn.onreconnected(() => {
+    _reconnectCount = 0;
+    setStatus('Reconnected', 'var(--ok)');
+    setTimeout(() => setStatus('Live', 'var(--inf)'), 2000);
+});
 conn.onclose(err => {
     setStatus('Disconnected', 'var(--err)');
     if (err && (err.message?.includes('401') || err.message?.includes('Unauthorized'))) {
@@ -638,10 +663,15 @@ function matchesFilter(e) {
         if (ts < cutoff) return false;
     }
     if (searchTerm) {
-        const q = searchTerm.toLowerCase();
-        const msg = (e.message || e.renderedMessage || e.messageTemplate || '').toLowerCase();
-        const cat = (e.category || '').toLowerCase();
-        if (!msg.includes(q) && !cat.includes(q) && !(e.correlationId||'').toLowerCase().includes(q)) return false;
+        if (compiledRegex) {
+            const haystack = (e.message||'') + ' ' + (e.service||'') + ' ' + (e.correlationId||'');
+            if (!compiledRegex.test(haystack)) return false;
+        } else {
+            const q = searchTerm.toLowerCase();
+            const msg = (e.message || e.renderedMessage || e.messageTemplate || '').toLowerCase();
+            const cat = (e.category || '').toLowerCase();
+            if (!msg.includes(q) && !cat.includes(q) && !(e.correlationId||'').toLowerCase().includes(q)) return false;
+        }
     }
     return true;
 }
@@ -718,7 +748,7 @@ function selectRow(id) {
     const time  = new Date(e.timestamp).toISOString().replace('T',' ').slice(0,-1) + ' UTC';
     const svc   = (e.category || '').split('.').pop() || e.category || '—';
     const corr  = e.correlationId
-        ? `<span class="d-v corr" onclick="filterByCorr('${esc(e.correlationId)}')" title="Click to filter by this correlation ID">${esc(e.correlationId)}</span>`
+        ? `<span class="d-v corr-wrap"><span class="corr" onclick="filterByCorr('${esc(e.correlationId)}')" title="Click to filter by this correlation ID">${esc(e.correlationId)}</span><button class="corr-copy" onclick="copyCorrelationId(event,'${esc(e.correlationId)}')" title="Copy to clipboard">⧉</button></span>`
         : '<span class="d-v">—</span>';
 
     // ── Details tab ──
@@ -735,39 +765,30 @@ function selectRow(id) {
       <span class="d-k">Service</span><span class="d-v">${esc(svc)}</span>
       <span class="d-k">Category</span><span class="d-v" style="font-size:10px">${esc(e.category||'—')}</span>
       <span class="d-k">Correlation ID</span>${corr}
+      ${e.properties?.ElapsedMs != null ? `<span class="d-k">Elapsed</span><span class="d-v">${esc(String(e.properties.ElapsedMs))} ms</span>` : ''}
       <span class="d-k">Event ID</span><span class="d-v">#${esc(e.id||'—')}</span>
     </div>`;
 
     // ── Properties tab ──
-    const props = e.properties || {};
+    const props    = e.properties || {};
     const propKeys = Object.keys(props);
-    const rows = propKeys.length
-        ? propKeys.map(k => {
-            const v = props[k];
-            let disp;
-            if (v === null || v === undefined) disp = '—';
-            else if (typeof v === 'object') {
-                // Unwrap structured logging objects like { Value: "GET", $type: "Scalar" }
-                // Handle common structured logging object shapes:
-                // {"Value":"GET"} → "GET"  (Serilog scalar)
-                // {"method":"GET"} → "GET"  (single-key object)
-                // {"$type":"...","Value":"X"} → "X"
-                if (v.Value !== undefined)       disp = String(v.Value);
-                else if (v.value !== undefined)  disp = String(v.value);
-                else {
-                    // Remove $type then check if one meaningful key remains
-                    const keys = Object.keys(v).filter(k => !k.startsWith('$'));
-                    if (keys.length === 1)       disp = String(v[keys[0]]);
-                    else                          disp = JSON.stringify(v);
-                }
-            } else { disp = String(v); }
-            return `<div class="prop-row"><span class="p-key" title="${esc(k)}">${esc(k)}</span><span class="p-val">${esc(disp)}</span></div>`;
-          });
-        const propsHtml = rows.length
-            ? '<div class="prop-tbl">' + rows.join('') + '</div>'
-            : '<span class="d-empty">No properties on this event</span>';
-        document.getElementById('tab-props').innerHTML = propsHtml;
-        return; // early return — we set innerHTML above
+    const propRows = propKeys.map(k => {
+        const v = props[k];
+        let disp;
+        if (v === null || v === undefined) disp = '—';
+        else if (typeof v === 'object') {
+            if (v.Value !== undefined)      disp = String(v.Value);
+            else if (v.value !== undefined) disp = String(v.value);
+            else {
+                const keys = Object.keys(v).filter(k2 => !k2.startsWith('$'));
+                disp = keys.length === 1 ? String(v[keys[0]]) : JSON.stringify(v);
+            }
+        } else { disp = String(v); }
+        return `<div class="prop-row"><span class="p-key" title="${esc(k)}">${esc(k)}</span><span class="p-val">${esc(disp)}</span></div>`;
+    });
+    document.getElementById('tab-props').innerHTML = propRows.length
+        ? '<div class="prop-tbl">' + propRows.join('') + '</div>'
+        : '<span class="d-empty">No properties on this event</span>';
 
     // ── Stack trace tab ──
     document.getElementById('tab-stack').innerHTML = e.exception
@@ -811,12 +832,33 @@ function setLevel(el, level) {
     el.classList.add('active');
     renderAll();
     updateSearchTags();
+    pushFilterState();
 }
 
 function applySearch() {
     searchTerm = document.getElementById('search-input').value.trim();
+    if (regexMode && searchTerm) {
+        try {
+            compiledRegex = new RegExp(searchTerm, 'i');
+            document.getElementById('search-input').style.borderColor = '';
+            document.getElementById('regex-toggle').classList.remove('invalid');
+        } catch (err) {
+            compiledRegex = null;
+            document.getElementById('regex-toggle').classList.add('invalid');
+        }
+    } else { compiledRegex = null; }
     renderAll();
     updateSearchTags();
+    pushFilterState();
+}
+
+function toggleRegex() {
+    regexMode = !regexMode;
+    const btn = document.getElementById('regex-toggle');
+    btn.classList.toggle('active', regexMode);
+    btn.classList.remove('invalid');
+    compiledRegex = null;
+    applySearch();
 }
 
 function filterByCorr(corrId) {
@@ -824,6 +866,21 @@ function filterByCorr(corrId) {
     renderAll();
     updateSearchTags();
     updateFooter();
+    pushFilterState();
+}
+
+function copyCorrelationId(evt, corrId) {
+    evt.stopPropagation(); // don't trigger row selection
+    const btn = evt.currentTarget;
+    const text = corrId;
+    const doIt = () => {
+        btn.textContent = '✓';
+        btn.classList.add('corr-copied');
+        setTimeout(() => { btn.textContent = '⧉'; btn.classList.remove('corr-copied'); }, 1500);
+    };
+    if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(doIt).catch(() => { fallbackCopy(text); doIt(); });
+    } else { fallbackCopy(text); doIt(); }
 }
 
 function filterBySvc(el, svc) {
@@ -834,6 +891,7 @@ function filterBySvc(el, svc) {
     renderAll();
     rebuildServiceList(); // re-render dynamic list with updated active state
     updateFooter();
+    pushFilterState();
 }
 
 function updateSearchTags() {
@@ -844,7 +902,7 @@ function updateSearchTags() {
 }
 
 function updateFooter() {
-    document.getElementById('ft-buf').textContent  = allEvents.length + ' / 500';
+    document.getElementById('ft-buf').textContent  = Math.min(allEvents.length, bufCap ?? 500) + ' / ' + (bufCap ?? 500);
     document.getElementById('ft-show').textContent = filtered.length || allEvents.length;
     const fc = document.getElementById('ft-corr');
     const fs = document.getElementById('ft-svc');
@@ -881,6 +939,7 @@ function clearAll() {
     const allSvcRow = document.querySelector('.svc-row');
     if (allSvcRow) allSvcRow.classList.add('active');
     updateCounts(); rebuildServiceList(); updateFooter();
+    history.replaceState(null, '', location.pathname + location.search);
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -951,6 +1010,64 @@ function exportLogs() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function exportCsv() {
+    const data = (filtered.length ? filtered : allEvents);
+    const esc  = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+
+    // Fixed base columns always present
+    const BASE_COLS = ['Timestamp','Level','Category','CorrelationId','Message'];
+    // BASE_COLS → event field names
+    const BASE_FIELDS = {
+        Timestamp:     e => e.timestamp,
+        Level:         e => e.level,
+        Category:      e => e.category || e.service,
+        CorrelationId: e => e.correlationId,
+        Message:       e => e.message || e.renderedMessage || e.messageTemplate,
+    };
+
+    // Collect all extra property keys across visible events (e.g. RequestId, ElapsedMs, UserId)
+    // Skip keys already covered by base columns, internal event fields, or Kestrel noise
+    const SKIP = new Set([
+        // internal event object fields
+        'timestamp','level','service','category','correlationId','message',
+        'renderedMessage','messageTemplate','levelShort','levelNum',
+        'exception','stackTrace','id','properties',
+        // property names that map to base columns — avoids duplicate columns
+        'CorrelationId','Message','Level',
+        // Kestrel / ASP.NET Core internal connection properties — noise, not user data
+        'TransportConnectionId','ConnectionId',
+    ]);
+    const extraKeys = new Set();
+    for (const e of data)
+        if (e.properties)
+            for (const k of Object.keys(e.properties))
+                if (!SKIP.has(k)) extraKeys.add(k);
+
+    const allCols   = [...BASE_COLS, ...extraKeys];
+    const headerRow = allCols.map(esc).join(',');
+
+    const rows = [headerRow];
+    for (const e of data) {
+        const cells = BASE_COLS.map(col => esc(BASE_FIELDS[col](e)));
+        for (const k of extraKeys)
+            cells.push(esc(e.properties?.[k]));
+        rows.push(cells.join(','));
+    }
+
+    // Prepend UTF-8 BOM (\uFEFF) so Excel and Windows CSV viewers detect UTF-8
+    // automatically instead of defaulting to Windows-1252 (which mangles em dashes,
+    // smart quotes, and any non-ASCII characters in log messages).
+    const blob = new Blob(['\uFEFF' + rows.join('\r\n')], {type:'text/csv;charset=utf-8'});
+    const a    = document.createElement('a');
+    const url  = URL.createObjectURL(blob);
+    a.href     = url;
+    a.download = `sinksharp-logs-${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // STATS POLLING
 // ══════════════════════════════════════════════════════════════════════
@@ -977,8 +1094,9 @@ async function pollStats() {
         document.getElementById('st-proc').textContent     = (d.totalProcessed ?? 0).toLocaleString();
         document.getElementById('st-q').textContent        = d.pendingInQueue  ?? 0;
         document.getElementById('st-drop').textContent     = d.totalDropped    ?? 0;
-        document.getElementById('st-buf').textContent      = allEvents.length + ' / 500';
-        document.getElementById('ft-buf').textContent      = allEvents.length + ' / 500';
+        bufCap = d.bufferCapacity ?? 500;
+        document.getElementById('st-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
+        document.getElementById('ft-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
         const up = d.uptimeSeconds || 0;
         document.getElementById('stat-uptime').textContent = fmtUptime(up);
     } catch {}
@@ -1022,6 +1140,58 @@ function setTimeFilter(el, mins) {
     if (el) el.classList.add('on');
     renderAll();
     updateFooter();
+    pushFilterState();
+}
+
+// ── Shareable URL with active filters (#2) ─────────────────────────────────
+// Format: #level=ERR&service=OrderApi&corr=abc123&q=payment&time=60
+function pushFilterState() {
+    const params = new URLSearchParams();
+    if (activeLevel)      params.set('level',   activeLevel);
+    if (activeSvc)        params.set('service',  activeSvc);
+    if (corrFilter)       params.set('corr',     corrFilter);
+    if (searchTerm)       params.set('q',        searchTerm);
+    if (timeFilterMins)   params.set('time',     String(timeFilterMins));
+    const hash = params.toString() ? '#' + params.toString() : location.pathname + location.search;
+    history.replaceState(null, '', params.toString() ? '#' + params.toString() : location.pathname + location.search);
+}
+
+function applyFiltersFromHash() {
+    const hash = location.hash.startsWith('#') ? location.hash.slice(1) : '';
+    if (!hash) return;
+    const params = new URLSearchParams(hash);
+
+    if (params.has('level')) {
+        const lv = params.get('level');
+        activeLevel = lv;
+        document.querySelectorAll('.sb-lf').forEach(el => {
+            el.classList.toggle('active', el.getAttribute('onclick').includes("'" + lv + "'") || (lv === '' && el.getAttribute('onclick').includes("''")));
+        });
+    }
+    if (params.has('service')) {
+        activeSvc = params.get('service');
+    }
+    if (params.has('corr')) {
+        corrFilter = params.get('corr');
+    }
+    if (params.has('q')) {
+        searchTerm = params.get('q');
+        const inp = document.getElementById('search-input');
+        if (inp) inp.value = searchTerm;
+    }
+    if (params.has('time')) {
+        const mins = parseInt(params.get('time'), 10);
+        timeFilterMins = isNaN(mins) ? 0 : mins;
+        document.querySelectorAll('.tf').forEach(btn => {
+            const m = parseInt(btn.getAttribute('onclick').match(/\d+/) || ['0'], 10);
+            btn.classList.toggle('on', m === timeFilterMins);
+        });
+    }
+    if (params.toString()) {
+        renderAll();
+        updateSearchTags();
+        updateFooter();
+    }
 }
 
 let isDark = true;
@@ -1036,6 +1206,7 @@ function toggleTheme() {
 // ══════════════════════════════════════════════════════════════════════
 // INIT
 // ══════════════════════════════════════════════════════════════════════
+applyFiltersFromHash();
 renderTokenUI();
 document.getElementById('log-list').addEventListener('scroll', function() {
     if (this.scrollTop === 0) {

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Microsoft.Extensions.Logging;
 using SinkSharp.Core;
+using SinkSharp.Core.Queue;
 using SinkSharp.Core.Enrichers;
 using SinkSharp.Sinks.Console;
 using SinkSharp.Sinks.Dashboard;
@@ -21,9 +22,15 @@ builder.Services.AddSinkSharp(options => options
     .MinimumLevel(LogLevel.Information)
     .WithCorrelationId()
     .WithEnvironment("SinkSharp.Worker", builder.Environment.EnvironmentName)
+    .WithMachineName()
+    // Drop routine heartbeat messages — keep logs actionable
+    .Filter(e => !e.MessageTemplate.Contains("heartbeat", StringComparison.OrdinalIgnoreCase))
+    // Dashboard: Information+ (matches global min — no extra filter needed)
     .WithDashboard(out dashSink)
+    // Console: Information+ (matches global min)
     .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new RollingFileSink("logs", "SinkSharp.Worker")));
+    // File: Warning+ — worker files stay small; errors and warnings only
+    .WriteTo(new RollingFileSink("logs", "SinkSharp.Worker"), LogLevel.Warning));
 
 builder.Services.AddHostedService<OrderProcessingWorker>();
 builder.Services.AddHostedService<ReportGenerationWorker>();
@@ -38,7 +45,7 @@ var host = builder.Build();
 // http://localhost:5341/stats ← JSON stats
 // Pass the queue so dashboard stats show real numbers
 // (DashboardServer has its own embedded DI — cannot resolve from host)
-var queue = host.Services.GetRequiredService<SinkSharp.Core.Queue.AsyncLogQueue>();
+var queue = host.Services.GetRequiredService<AsyncLogQueue>();
 var dashboard = new DashboardServer(dashSink, port: 5341, queue: queue);
 await dashboard.StartAsync();
 
@@ -57,6 +64,8 @@ public class OrderProcessingWorker(ILogger<OrderProcessingWorker> logger)
 
         while (!ct.IsCancellationRequested)
         {
+            // No app.UseSinkSharp() here — Worker Service has no HTTP pipeline.
+            // Set correlation ID manually per job using CorrelationContext.Use().
             using var _ = CorrelationContext.Use(Guid.NewGuid().ToString("N")[..8]);
 
             var orderId = Random.Shared.Next(1000, 9999);

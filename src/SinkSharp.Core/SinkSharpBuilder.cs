@@ -29,8 +29,11 @@ public sealed class SinkSharpBuilder
     private int      _queueCapacity  = 50_000;
 
     private readonly List<IEnricher>                    _enrichers      = [];
+    private readonly List<Func<LogEvent, bool>?>        _enricherGuards = [];  // parallel; null = always run (#8)
     private readonly List<ISink>                        _sinks          = [];
+    private readonly List<LogLevel>                     _sinkLevels     = [];  // parallel to _sinks
     private readonly Dictionary<string, LogLevel>       _categoryLevels = [];
+    private readonly List<Func<LogEvent, bool>>         _filters        = [];  // #12
     private IFormatter                                  _formatter      = new DefaultFormatter();
     private AsyncLogQueue?                              _sharedQueue;
 
@@ -72,15 +75,128 @@ public sealed class SinkSharpBuilder
     public SinkSharpBuilder WithPiiMasking()
         => AddEnricher(new PiiMaskingEnricher());
 
+    /// <summary>
+    /// Adds the <see cref="Enrichers.RequestIdEnricher"/> to stamp <c>RequestId</c>
+    /// from <see cref="Microsoft.AspNetCore.Http.HttpContext.TraceIdentifier"/> on every event.
+    /// Requires <c>IHttpContextAccessor</c> from DI —
+    /// call <c>builder.Services.AddHttpContextAccessor()</c> first.
+    /// </summary>
+    public SinkSharpBuilder WithRequestId(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new RequestIdEnricher(accessor));
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.UserContextEnricher"/> to stamp authenticated user identity
+    /// (<c>UserId</c>, <c>UserName</c>, <c>UserRole</c>) on every event.
+    /// Safe for anonymous endpoints — silently skips unauthenticated requests.
+    /// Requires <c>IHttpContextAccessor</c> from DI —
+    /// call <c>builder.Services.AddHttpContextAccessor()</c> first.
+    /// </summary>
+    public SinkSharpBuilder WithUserContext(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new UserContextEnricher(accessor));
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.UserContextEnricher"/> with custom claim types.
+    /// Each claim type is stamped as a property; unknown types use the claim type as the property name.
+    /// Safe for anonymous endpoints — silently skips unauthenticated requests.
+    /// </summary>
+    public SinkSharpBuilder WithUserContext(
+        Microsoft.AspNetCore.Http.IHttpContextAccessor accessor,
+        string[] claims)
+        => AddEnricher(new UserContextEnricher(accessor, claims));
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.MachineNameEnricher"/> to stamp <c>MachineName</c>
+    /// on every log event. Use this when you want just the machine name without the
+    /// full <see cref="WithEnvironment"/> block. Works in all project types.
+    /// </summary>
+    public SinkSharpBuilder WithMachineName()
+        => AddEnricher(new MachineNameEnricher());
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.RequestPathEnricher"/> to stamp <c>HttpMethod</c>
+    /// and <c>RequestPath</c> on every log event.
+    /// Web API / Minimal API only — silently skips outside HTTP requests.
+    /// Requires <c>IHttpContextAccessor</c> from DI.
+    /// </summary>
+    public SinkSharpBuilder WithRequestPath(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new RequestPathEnricher(accessor));
+
+    /// <summary>
+    /// Adds the <see cref="Enrichers.ElapsedTimeEnricher"/> to stamp <c>ElapsedMs</c>
+    /// (milliseconds since request start) on every log event.
+    /// Requires <c>app.UseSinkSharp()</c> in the middleware pipeline to start the stopwatch.
+    /// Web API / Minimal API only — silently skips outside HTTP requests.
+    /// Requires <c>IHttpContextAccessor</c> from DI.
+    /// </summary>
+    public SinkSharpBuilder WithElapsedTime(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
+        => AddEnricher(new ElapsedTimeEnricher(accessor));
+
     /// <summary>Adds a custom enricher to the pipeline.</summary>
     public SinkSharpBuilder WithEnricher(IEnricher enricher)
         => AddEnricher(enricher);
+
+    /// <summary>
+    /// Adds a custom enricher that only runs when <paramref name="when"/> returns true.
+    /// The predicate is evaluated on the drainer thread — useful for skipping expensive
+    /// enrichers for low-level events.
+    ///
+    /// <code>
+    /// .WithEnricher(new TimestampEnricher(), when: e => e.Level >= LogLevel.Warning)
+    /// .WithEnricher(new AzureEnricher(),     when: e => e.Category.StartsWith("MyApp"))
+    /// // TimestampEnricher: bag.AddOrUpdate("UtcTimestamp", DateTime.UtcNow.ToString("O"))
+    /// </code>
+    /// </summary>
+    public SinkSharpBuilder WithEnricher(IEnricher enricher, Func<LogEvent, bool> when)
+    {
+        _enrichers.Add(enricher);
+        _enricherGuards.Add(when);
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a structured event filter. Events for which <paramref name="predicate"/> returns
+    /// <c>false</c> are dropped before enqueue — zero allocation for dropped events.
+    /// Multiple filters are AND-ed: an event must pass all filters to be enqueued.
+    ///
+    /// <code>
+    /// .Filter(e => !e.MessageTemplate.Contains("health"))   // drop health check noise
+    /// .Filter(e => e.Level >= LogLevel.Warning ||
+    ///              e.Category.StartsWith("MyApp"))           // composite condition
+    /// </code>
+    /// </summary>
+    public SinkSharpBuilder Filter(Func<LogEvent, bool> predicate)
+    {
+        _filters.Add(predicate);
+        return this;
+    }
 
     // ── Sinks ──────────────────────────────────────────────────────────────
 
     /// <summary>Adds a sink to receive processed log events.</summary>
     public SinkSharpBuilder WriteTo(ISink sink)
-    { _sinks.Add(sink); return this; }
+    {
+        _sinks.Add(sink);
+        _sinkLevels.Add(LogLevel.None); // LogLevel.None = no per-sink guard
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a sink with its own minimum log level, independent of the global minimum.
+    /// Events below <paramref name="minLevel"/> are silently skipped for this sink only.
+    /// <example>
+    /// <code>
+    /// .WriteTo(new ColoredConsoleSink(), minLevel: LogLevel.Debug)
+    /// .WriteTo(new RollingFileSink("logs", "MyApp"), minLevel: LogLevel.Warning)
+    /// .WithDashboard(out dashSink, minLevel: LogLevel.Information)
+    /// </code>
+    /// </example>
+    /// </summary>
+    public SinkSharpBuilder WriteTo(ISink sink, LogLevel minLevel)
+    {
+        _sinks.Add(sink);
+        _sinkLevels.Add(minLevel);
+        return this;
+    }
 
     // ── Formatter ─────────────────────────────────────────────────────────
 
@@ -98,16 +214,23 @@ public sealed class SinkSharpBuilder
     {
         var queue   = GetOrCreateQueue();
         var level   = ResolveLevelForCategory(category);
-        return new SinkSharpLogger(category, queue, level);
+        var filters = _filters.Count > 0
+            ? new List<Func<LogEvent, bool>>([.. _filters])
+            : (List<Func<LogEvent, bool>>?)null;
+        return new SinkSharpLogger(category, queue, level, filters: filters);
     }
+
     /// <summary>
-    /// 
+    /// Builds a <see cref="SinkSharpLoggerFactory"/> for use with ASP.NET Core DI
+    /// (<c>builder.Services.AddSinkSharp()</c>).
     /// </summary>
-    /// <returns></returns>
     public SinkSharpLoggerFactory BuildLoggerFactory()
     {
-        var queue = GetOrCreateQueue();
-        return new SinkSharpLoggerFactory(queue, _minimumLevel, _categoryLevels);
+        var queue   = GetOrCreateQueue();
+        var filters = _filters.Count > 0
+            ? new List<Func<LogEvent, bool>>([.. _filters])
+            : (List<Func<LogEvent, bool>>?)null;
+        return new SinkSharpLoggerFactory(queue, _minimumLevel, _categoryLevels, filters);
     }
 
     /// <summary>Returns the shared queue, building it if not yet created.</summary>
@@ -121,11 +244,16 @@ public sealed class SinkSharpBuilder
     {
         if (_categoryLevels.Count == 0) return _minimumLevel;
 
-        // Find the longest matching prefix
+        // Find the longest matching prefix.
+        // Require a category boundary: exact match OR prefix followed by '.'.
+        // Without the boundary, "Microsoft" would incorrectly match "MicrosoftExtra".
         string? bestMatch = null;
         foreach (var prefix in _categoryLevels.Keys)
         {
-            if (category.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            if (category.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
+                (category.Length > prefix.Length &&
+                 category[prefix.Length] == '.' &&
+                 category.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
             {
                 if (bestMatch is null || prefix.Length > bestMatch.Length)
                     bestMatch = prefix;
@@ -137,11 +265,20 @@ public sealed class SinkSharpBuilder
     private AsyncLogQueue GetOrCreateQueue()
     {
         if (_sharedQueue is not null) return _sharedQueue;
-        var pipeline = new LogPipeline(_minimumLevel, _enrichers, _sinks, _formatter);
+        var guards   = _enricherGuards.Any(g => g is not null)
+            ? new List<Func<LogEvent, bool>?>([.. _enricherGuards])
+            : (List<Func<LogEvent, bool>?>?)null;
+        var pipeline = new LogPipeline(
+            _minimumLevel, _enrichers, _sinks,
+            [.. _sinkLevels], _formatter, guards);
         _sharedQueue = new AsyncLogQueue(pipeline, _queueCapacity);
         return _sharedQueue;
     }
 
     private SinkSharpBuilder AddEnricher(IEnricher e)
-    { _enrichers.Add(e); return this; }
+    {
+        _enrichers.Add(e);
+        _enricherGuards.Add(null); // null = no guard — always run
+        return this;
+    }
 }

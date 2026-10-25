@@ -7,9 +7,11 @@ Rolling daily JSONL file sink for [SinkSharp](https://www.nuget.org/packages/Sin
 
 ## Install
 
+> **v1.0.2** — documentation update; compatible with SinkSharp.Core 1.0.8. No breaking changes from 1.0.1.
+
 ```bash
 dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.File
+dotnet add package SinkSharp.Sinks.File --version 1.0.2
 ```
 
 ## Usage
@@ -17,15 +19,15 @@ dotnet add package SinkSharp.Sinks.File
 ```csharp
 builder.Services.AddSinkSharp(options => options
     .MinimumLevel(LogLevel.Information)
-    .WriteTo(new RollingFileSink("logs", "MyApp")));
+    .WriteTo(new RollingFileSink("logs", "MyApp"), LogLevel.Warning)  // per-sink minimum level);
 // Creates: logs/MyApp-2026-10-08.jsonl
 ```
 
 ## Features
 
 - Rolls at midnight UTC — one clean file per day
-- Error / Critical events flush immediately to disk
-- Info / Debug / Warning buffered for throughput
+- Every write flushed immediately to disk (fixed in v1.0.1)
+- Error / Critical events also flush on a separate fast path
 - Pre-sized property dictionary — zero resize per event
 - Cached `JsonSerializerOptions` — zero allocation overhead per serialisation
 
@@ -39,14 +41,21 @@ builder.Services.AddSinkSharp(options => options
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.3 |
+| SinkSharp.Core | 1.0.6 |
 | System.Text.Json | 9.0.0 |
 
 ## Release notes
 
+### v1.0.1
+- Log events now appear on disk immediately — every write is flushed; no more waiting for Error/Critical or app stop
+
+### v1.0.0
+- No code changes — dependency updated to SinkSharp.Core 1.0.5
+- Gains per-sink minimum level support via `WriteTo(new RollingFileSink("logs", "MyApp"), minLevel: LogLevel.Warning)`
+
 ### v1.0.0
 - Rolling daily JSONL output
-- Immediate flush for Error / Critical
+- Every write flushed immediately to disk
 - Cached JsonSerializerOptions — zero overhead per event
 - Pre-sized property dictionary
 

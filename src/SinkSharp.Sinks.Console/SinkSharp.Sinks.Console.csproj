@@ -8,23 +8,21 @@
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
-    <RepositoryUrl>https://github.com/SinkSharp/sinksharp</RepositoryUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
-    <PackageReleaseNotes>
+<PackageReleaseNotes>
+v1.0.1 — Added showFullCategory and showSourceContext parameters; compatible with Core 1.0.5
+• showFullCategory: true — full namespace like Serilog {SourceContext}
+• showSourceContext: true — include full category in properties line
+• Gains per-sink minimum level via Core 1.0.5: WriteTo(new ColoredConsoleSink(), minLevel: LogLevel.Debug)
 v1.0.0 — Initial release
-• Striped async channel queue (one per CPU core)
-• MessageTemplate caching — zero parse cost after first call
-• LogEvent object pool — reduced GC pressure
-• Built-in PII masking (email, credit card, SSN, phone)
-• Correlation ID auto-propagation via AsyncLocal
-• Per-category log level overrides
-• MEL ILogger&lt;T&gt; compatible — no code changes needed
-• Full GitHub Actions Trusted Publishing support
-See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+• ANSI colour output (Debug=grey, Info=default, Warning=yellow, Error=red, Critical=dark red)
+• Writes on background drainer thread — zero caller-thread blocking
+See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

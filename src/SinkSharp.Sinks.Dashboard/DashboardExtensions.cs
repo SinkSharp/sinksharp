@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SinkSharp.Core;
 using SinkSharp.Sinks.Dashboard.Server;
 
@@ -52,5 +53,21 @@ public static class DashboardExtensions
         var buffer = new LogBuffer(bufferSize);
         sink = new DashboardSink(buffer);
         return builder.WriteTo(sink);
+    }
+
+    /// <summary>
+    /// Adds the dashboard sink with its own minimum log level.
+    /// Events below <paramref name="minLevel"/> are not streamed to the dashboard,
+    /// even if a different sink receives them.
+    /// </summary>
+    public static SinkSharpBuilder WithDashboard(
+        this SinkSharpBuilder builder,
+        out DashboardSink sink,
+        LogLevel minLevel,
+        int bufferSize = 500)
+    {
+        var buffer = new LogBuffer(bufferSize);
+        sink = new DashboardSink(buffer);
+        return builder.WriteTo(sink, minLevel);
     }
 }
