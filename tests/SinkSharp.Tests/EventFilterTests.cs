@@ -21,7 +21,7 @@ public sealed class EventFilterTests
 
         logger.Log(LogLevel.Information, "health check ping");
         logger.Log(LogLevel.Information, "order placed");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         logs.Should().HaveCount(1);
         logs[0].MessageTemplate.Should().Be("order placed");
@@ -43,7 +43,7 @@ public sealed class EventFilterTests
         logger.Log(LogLevel.Information, "info — dropped by first filter");
         logger.Log(LogLevel.Warning,     "noise warning — dropped by second filter");
         logger.Log(LogLevel.Warning,     "real warning — passes both");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         logs.Should().HaveCount(1);
         logs[0].MessageTemplate.Should().Be("real warning — passes both");
@@ -62,7 +62,7 @@ public sealed class EventFilterTests
 
         logger.Log(LogLevel.Debug,   "debug");
         logger.Log(LogLevel.Warning, "warning");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         logs.Should().HaveCount(2);
 
@@ -81,7 +81,7 @@ public sealed class EventFilterTests
 
         logger.Log(LogLevel.Information, "msg1");
         logger.Log(LogLevel.Warning,     "msg2");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         sinkCallCount.Should().Be(0, "all events dropped before reaching sink");
 

@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.Dashboard</PackageId>
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at the same host and port — no extra process, no extra port, no separate log viewer licence required. Features: real-time SignalR streaming, 500-event circular buffer replay, level and service filters, full-text and regex search, correlation ID copy to clipboard, shareable URL with active filters, JSON and CSV export, reconnect indicator, per-sink minimum level, 6 authentication modes, Redis multi-pod backplane.</Description>
     <PackageTags>logging sinksharp dashboard signalr realtime dotnet9 seq-alternative</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,6 +15,10 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.0.5 — v1.1 Dashboard features
+• Added: Property filter panel — filter by any structured property key/value; dropdown built from visible events; AND-ed with existing filters; badges with remove
+• Added: Log event bookmarking/pinning — 🔖 per row; sticky Pinned section; max 10 pins; auto-drops oldest; cleared on Clear All
+
 v1.0.4 — Bug fixes
 • Dashboard now connects and streams logs correctly in Worker Service and Console App — DashboardServer was missing DashboardTokenStore DI registration causing hub connection to fail
 • Dashboard page loads with correct auth mode in Worker Service and Console App — __AUTH_MODE__ placeholder was not replaced causing the auth badge to show and block connections

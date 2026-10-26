@@ -175,7 +175,7 @@ public sealed class AzureContextEnricherTests : IDisposable
         builder.BuildLogger("Test")
             .Log(LogLevel.Information, "test");
 
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         captured.Should().NotBeEmpty();
         captured[0].Properties.Should().ContainKey("AzureSiteName");

@@ -5,6 +5,7 @@ using SinkSharp.Core.Abstractions;
 using SinkSharp.Core.Enrichers;
 using SinkSharp.Core.Pool;
 using SinkSharp.Core.Queue;
+using SinkSharp.Core.Sampling;
 
 namespace SinkSharp.Core;
 
@@ -19,6 +20,7 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     private readonly LogLevel                      _minimumLevel;
     private readonly SinkSharpLoggerFactory?        _factory;     // null for builder-direct loggers
     private readonly List<Func<LogEvent, bool>>?   _filters;     // #12 — null = no filters
+    private readonly ISampler?                         _sampler;     // v1.1 — null = no sampling
 
     // Caller-thread captures — run in BuildEvent() before the event goes to the queue.
     // Used for HttpContext-dependent values (RequestId, ElapsedMs, RequestPath, UserContext)
@@ -40,13 +42,15 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     /// <summary>Creates a logger. Use <see cref="SinkSharpBuilder.BuildLogger"/> instead.</summary>
     public SinkSharpLogger(string category, AsyncLogQueue queue, LogLevel minimumLevel,
         SinkSharpLoggerFactory? factory = null,
-        List<Func<LogEvent, bool>>? filters = null)
+        List<Func<LogEvent, bool>>? filters = null,
+        ISampler? sampler = null)
     {
         _category     = category;
         _queue        = queue;
         _minimumLevel = minimumLevel;
         _factory      = factory;
         _filters      = filters;
+        _sampler      = sampler;
     }
 
     /// <inheritdoc/>
@@ -64,7 +68,14 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
         // #11 — runtime override takes precedence over startup level
         var runtimeLevel = SinkSharpLoggerFactory.GetGlobalLevel();
         var effectiveMin = runtimeLevel == LogLevel.None ? _minimumLevel : runtimeLevel;
-        return logLevel >= effectiveMin;
+        if (logLevel < effectiveMin) return false;
+
+        // v1.1 sampling — Warning / Error / Critical are never sampled; always pass through.
+        // Only Debug, Trace, and Information are subject to the sampler.
+        if (_sampler is not null && logLevel < LogLevel.Warning)
+            return _sampler.ShouldSample(logLevel, _category);
+
+        return true;
     }
 
     /// <inheritdoc/>

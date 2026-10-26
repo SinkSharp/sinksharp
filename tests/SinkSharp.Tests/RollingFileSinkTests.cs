@@ -22,7 +22,7 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await Task.Delay(50); // let any open writers release
+        await Task.Delay(50, TestContext.Current.CancellationToken); // let any open writers release
         try { Directory.Delete(_dir, recursive: true); } catch { /* best effort */ }
     }
 
@@ -34,8 +34,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         await using var sink = new RollingFileSink(_dir, "TestApp");
         var ev = MakeEvent(LogLevel.Information, "Hello {Name}", ["World"]);
 
-        await sink.EmitAsync(ev);
-        await sink.FlushAsync();
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         var lines = ReadLines();
         lines.Should().HaveCount(1);
@@ -48,8 +48,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         await using var sink = new RollingFileSink(_dir, "TestApp");
         var ev = MakeEvent(LogLevel.Warning, "Order {Id} failed", [42]);
 
-        await sink.EmitAsync(ev);
-        await sink.FlushAsync();
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         var json = ReadLines()[0];
         json.Should().Contain("\"@t\"");    // timestamp
@@ -69,8 +69,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         await using var sink = new RollingFileSink(_dir, "TestApp");
         var ev = MakeEvent(LogLevel.Information, "User {Name} logged in", ["alice"]);
 
-        await sink.EmitAsync(ev);
-        await sink.FlushAsync();
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         var json = ReadLines()[0];
         // @mt holds the original template -- always present
@@ -86,8 +86,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         await using var sink = new RollingFileSink(_dir, "TestApp");
         var ev = MakeEvent(LogLevel.Information, "Order {OrderId}", [99]);
 
-        await sink.EmitAsync(ev);
-        await sink.FlushAsync();
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         var json = ReadLines()[0];
         json.Should().Contain("\"OrderId\"");
@@ -101,8 +101,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         var ex = new InvalidOperationException("something failed");
         var ev = MakeEvent(LogLevel.Error, "Unhandled error", [], ex);
 
-        await sink.EmitAsync(ev);
-        await sink.FlushAsync();
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         var json = ReadLines()[0];
         json.Should().Contain("\"@x\"");
@@ -116,8 +116,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         await using var sink = new RollingFileSink(_dir, "TestApp");
         var ev = MakeEvent(LogLevel.Information, "All good", []);
 
-        await sink.EmitAsync(ev);
-        await sink.FlushAsync();
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         ReadLines()[0].Should().NotContain("\"@x\"");
     }
@@ -127,8 +127,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
     {
         await using var sink = new RollingFileSink(_dir, "TestApp");
 
-        await sink.EmitAsync(MakeEvent(LogLevel.Information, "msg", []));
-        await sink.FlushAsync();
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "msg", []), TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         ReadLines()[0].Should().Contain("\"Information\"");
     }
@@ -139,8 +139,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
     public async Task EmitAsync_CreatesFileWithDateInName()
     {
         await using var sink = new RollingFileSink(_dir, "MyApp");
-        await sink.EmitAsync(MakeEvent(LogLevel.Information, "msg", []));
-        await sink.FlushAsync();
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "msg", []), TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
         var files = Directory.GetFiles(_dir, "*.jsonl");
@@ -151,8 +151,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
     public async Task EmitAsync_AppNamePrefixInFileName()
     {
         await using var sink = new RollingFileSink(_dir, "OrderService");
-        await sink.EmitAsync(MakeEvent(LogLevel.Information, "msg", []));
-        await sink.FlushAsync();
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "msg", []), TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         Directory.GetFiles(_dir, "*.jsonl")
             .Should().ContainSingle(f => Path.GetFileName(f).StartsWith("OrderService"));
@@ -166,8 +166,8 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         await using var sink = new RollingFileSink(_dir, "App");
 
         for (var i = 0; i < 5; i++)
-            await sink.EmitAsync(MakeEvent(LogLevel.Information, $"Event {i}", []));
-        await sink.FlushAsync();
+            await sink.EmitAsync(MakeEvent(LogLevel.Information, $"Event {i}", []), TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         ReadLines().Should().HaveCount(5);
     }
@@ -176,9 +176,9 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
     public async Task EmitAsync_EachLineIsIndependentJson()
     {
         await using var sink = new RollingFileSink(_dir, "App");
-        await sink.EmitAsync(MakeEvent(LogLevel.Information, "First", []));
-        await sink.EmitAsync(MakeEvent(LogLevel.Warning,     "Second", []));
-        await sink.FlushAsync();
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "First", []), TestContext.Current.CancellationToken);
+        await sink.EmitAsync(MakeEvent(LogLevel.Warning,     "Second", []), TestContext.Current.CancellationToken);
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         var lines = ReadLines();
         foreach (var line in lines)
@@ -195,7 +195,7 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
     {
         // Error events must flush immediately without calling FlushAsync
         await using var sink = new RollingFileSink(_dir, "App");
-        await sink.EmitAsync(MakeEvent(LogLevel.Error, "error event", []));
+        await sink.EmitAsync(MakeEvent(LogLevel.Error, "error event", []), TestContext.Current.CancellationToken);
         // Do NOT call FlushAsync -- file should still have content
 
         var lines = ReadLines();
@@ -206,7 +206,7 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
     public async Task EmitAsync_CriticalLevel_FlushedImmediately()
     {
         await using var sink = new RollingFileSink(_dir, "App");
-        await sink.EmitAsync(MakeEvent(LogLevel.Critical, "critical", []));
+        await sink.EmitAsync(MakeEvent(LogLevel.Critical, "critical", []), TestContext.Current.CancellationToken);
 
         ReadLines().Should().NotBeEmpty("Critical events flush immediately to disk");
     }
@@ -220,12 +220,12 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
         const int total = 100;
 
         var tasks = Enumerable.Range(0, total)
-            .Select(i => sink.EmitAsync(MakeEvent(LogLevel.Information, $"Event {i}", [])))
+            .Select(i => sink.EmitAsync(MakeEvent(LogLevel.Information, $"Event {i}", []), TestContext.Current.CancellationToken))
             .Select(v => v.AsTask())
             .ToArray();
 
         await Task.WhenAll(tasks);
-        await sink.FlushAsync();
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
 
         ReadLines().Should().HaveCount(total,
             "all concurrent events must be written without data loss");

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using SinkSharp.Core.Abstractions;
 using SinkSharp.Core.Enrichers;
+using SinkSharp.Core.Sampling;
 using SinkSharp.Core.Pipeline;
 using SinkSharp.Core.Pool;
 using SinkSharp.Core.Queue;
@@ -25,17 +26,18 @@ namespace SinkSharp.Core;
 /// </summary>
 public sealed class SinkSharpBuilder
 {
-    private LogLevel _minimumLevel   = LogLevel.Information;
-    private int      _queueCapacity  = 50_000;
+    private LogLevel _minimumLevel = LogLevel.Information;
+    private int _queueCapacity = 50_000;
 
-    private readonly List<IEnricher>                    _enrichers      = [];
-    private readonly List<Func<LogEvent, bool>?>        _enricherGuards = [];  // parallel; null = always run (#8)
-    private readonly List<ISink>                        _sinks          = [];
-    private readonly List<LogLevel>                     _sinkLevels     = [];  // parallel to _sinks
-    private readonly Dictionary<string, LogLevel>       _categoryLevels = [];
-    private readonly List<Func<LogEvent, bool>>         _filters        = [];  // #12
-    private IFormatter                                  _formatter      = new DefaultFormatter();
-    private AsyncLogQueue?                              _sharedQueue;
+    private readonly List<IEnricher> _enrichers = [];
+    private readonly List<Func<LogEvent, bool>?> _enricherGuards = [];  // parallel; null = always run (#8)
+    private readonly List<ISink> _sinks = [];
+    private readonly List<LogLevel> _sinkLevels = [];  // parallel to _sinks
+    private readonly Dictionary<string, LogLevel> _categoryLevels = [];
+    private readonly List<Func<LogEvent, bool>> _filters = [];  // #12
+    private IFormatter _formatter = new DefaultFormatter();
+    private ISampler? _sampler;
+    private AsyncLogQueue? _sharedQueue;
 
     private SinkSharpBuilder() { }
     /// <summary>Creates a new <see cref="SinkSharpBuilder"/> with default settings.</summary>
@@ -212,12 +214,12 @@ public sealed class SinkSharpBuilder
     /// <returns></returns>
     public SinkSharpLogger BuildLogger(string category = "Application")
     {
-        var queue   = GetOrCreateQueue();
-        var level   = ResolveLevelForCategory(category);
+        var queue = GetOrCreateQueue();
+        var level = ResolveLevelForCategory(category);
         var filters = _filters.Count > 0
             ? new List<Func<LogEvent, bool>>([.. _filters])
             : (List<Func<LogEvent, bool>>?)null;
-        return new SinkSharpLogger(category, queue, level, filters: filters);
+        return new SinkSharpLogger(category, queue, level, filters: filters, sampler: _sampler);
     }
 
     /// <summary>
@@ -226,11 +228,11 @@ public sealed class SinkSharpBuilder
     /// </summary>
     public SinkSharpLoggerFactory BuildLoggerFactory()
     {
-        var queue   = GetOrCreateQueue();
+        var queue = GetOrCreateQueue();
         var filters = _filters.Count > 0
             ? new List<Func<LogEvent, bool>>([.. _filters])
             : (List<Func<LogEvent, bool>>?)null;
-        return new SinkSharpLoggerFactory(queue, _minimumLevel, _categoryLevels, filters);
+        return new SinkSharpLoggerFactory(queue, _minimumLevel, _categoryLevels, filters, _sampler);
     }
 
     /// <summary>Returns the shared queue, building it if not yet created.</summary>
@@ -265,7 +267,7 @@ public sealed class SinkSharpBuilder
     private AsyncLogQueue GetOrCreateQueue()
     {
         if (_sharedQueue is not null) return _sharedQueue;
-        var guards   = _enricherGuards.Any(g => g is not null)
+        var guards = _enricherGuards.Any(g => g is not null)
             ? new List<Func<LogEvent, bool>?>([.. _enricherGuards])
             : (List<Func<LogEvent, bool>?>?)null;
         var pipeline = new LogPipeline(
@@ -281,4 +283,27 @@ public sealed class SinkSharpBuilder
         _enricherGuards.Add(null); // null = no guard — always run
         return this;
     }
+    // ── Sampling ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Adds a sampler that probabilistically drops events before enqueue.
+    /// Warning, Error, and Critical are always kept regardless of sample rate.
+    /// Only Debug, Trace, and Information are subject to sampling.
+    /// <code>
+    /// .WithSampling(new SamplingOptions { [LogLevel.Debug] = 0.10 }) // keep 10% of Debug
+    /// .WithSampling(rate: 0.10, maxLevel: LogLevel.Debug)            // simple overload
+    /// </code>
+    /// </summary>
+    public SinkSharpBuilder WithSampling(SamplingOptions options)
+    { _sampler = new PercentageSampler(options); return this; }
+
+    /// <summary>Keeps <paramref name="rate"/> fraction of events at or below <paramref name="maxLevel"/>.</summary>
+    public SinkSharpBuilder WithSampling(double rate, LogLevel maxLevel = LogLevel.Debug)
+    { _sampler = new PercentageSampler(rate, maxLevel); return this; }
+
+    /// <summary>Adds a custom <see cref="ISampler"/> implementation.</summary>
+    public SinkSharpBuilder WithSampling(ISampler sampler)
+    { _sampler = sampler; return this; }
 }
+
+

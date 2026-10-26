@@ -29,7 +29,7 @@ public sealed class ColoredConsoleSinkTests
         foreach (var level in levels)
         {
             var ev  = MakeEvent(level, $"Test {level} message");
-            var act = async () => await sink.EmitAsync(ev);
+            var act = async () => await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
             await act.Should().NotThrowAsync($"level {level} must not throw");
         }
     }
@@ -41,7 +41,7 @@ public sealed class ColoredConsoleSinkTests
         var ex   = new InvalidOperationException("test exception");
         var ev   = MakeEvent(LogLevel.Error, "Something failed", ex);
 
-        var act = async () => await sink.EmitAsync(ev);
+        var act = async () => await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
         await act.Should().NotThrowAsync();
     }
 
@@ -53,7 +53,7 @@ public sealed class ColoredConsoleSinkTests
         ev.Properties["Id"]   = 42;
         ev.Properties["User"] = "alice";
 
-        var act = async () => await sink.EmitAsync(ev);
+        var act = async () => await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
         await act.Should().NotThrowAsync();
     }
 
@@ -62,7 +62,7 @@ public sealed class ColoredConsoleSinkTests
     {
         var sink = new ColoredConsoleSink();
         var ev   = new LogEvent(LogLevel.Information, "msg", [], null, "");
-        await sink.EmitAsync(ev);
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class ColoredConsoleSinkTests
         var sink = new ColoredConsoleSink(showFullCategory: true);
         var ev   = new LogEvent(LogLevel.Information, "msg", [], null,
             "MyCompany.MyApp.Infrastructure.Messaging.Controllers.NotificationController");
-        await sink.EmitAsync(ev);
+        await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
     }
 
     // ── Configuration ──────────────────────────────────────────────────────────
@@ -83,7 +83,7 @@ public sealed class ColoredConsoleSinkTests
     {
         var sink = new ColoredConsoleSink(showFullCategory: showFull);
         var ev   = MakeEvent(LogLevel.Information, "msg");
-        var act  = async () => await sink.EmitAsync(ev);
+        var act  = async () => await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
         await act.Should().NotThrowAsync();
     }
 
@@ -95,7 +95,7 @@ public sealed class ColoredConsoleSinkTests
         var sink = new ColoredConsoleSink(showSourceContext: showContext);
         var ev   = MakeEvent(LogLevel.Information, "msg");
         ev.Properties["CorrelationId"] = "abc-123";
-        var act  = async () => await sink.EmitAsync(ev);
+        var act  = async () => await sink.EmitAsync(ev, TestContext.Current.CancellationToken);
         await act.Should().NotThrowAsync();
     }
 
@@ -122,7 +122,7 @@ public sealed class ColoredConsoleSinkTests
     {
         var sink  = new ColoredConsoleSink();
         var tasks = Enumerable.Range(0, 20)
-            .Select(i => sink.EmitAsync(MakeEvent(LogLevel.Information, $"msg {i}")).AsTask());
+            .Select(i => sink.EmitAsync(MakeEvent(LogLevel.Information, $"msg {i}"), TestContext.Current.CancellationToken).AsTask());
         var act = async () => await Task.WhenAll(tasks);
         await act.Should().NotThrowAsync("concurrent writes are serialised by the internal lock");
     }

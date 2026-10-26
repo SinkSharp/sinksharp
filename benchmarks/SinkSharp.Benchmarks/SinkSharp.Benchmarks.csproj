@@ -8,10 +8,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="BenchmarkDotNet"     Version="0.14.0" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
     <!-- Serilog: comparison baseline ONLY — not used in the SinkSharp library -->
-    <PackageReference Include="Serilog"             Version="4.2.0" />
-    <PackageReference Include="Serilog.Sinks.File"  Version="6.0.0" />  <!-- latest -->
+    <PackageReference Include="Serilog" Version="4.4.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />  <!-- latest -->
   </ItemGroup>
   <ItemGroup>
     <!-- Only Core needed — NullSink and SlowSink are defined inline -->

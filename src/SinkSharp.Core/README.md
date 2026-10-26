@@ -118,6 +118,8 @@ Ratios are more meaningful than absolute numbers — run on your own hardware to
 | Concurrent producers 8 threads × 1,000 events | **6,657 µs** | 8,747 µs | **1.3× faster** |
 | E2E durability — events lost (all 9 sink/producer combinations) | **0** | — | **Zero loss verified** |
 
+Run yourself: `dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks`
+
 ---
 
 ## Architecture

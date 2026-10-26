@@ -12,20 +12,19 @@
 
 | Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path no enrichers | **843 ns** | 2,672 ns | **3.2× faster** |
-| Hot path all enrichers (PII + Corr + Env) | **795 ns** | 2,672 ns | **3.4× faster** |
-| Hot path Error (critical channel) | **835 ns** | 2,672 ns | **3.2× faster** |
-| IsEnabled fast-exit (below min level) | **6 ns** | — | zero allocation |
-| P99 mean — mixed load (80% Info/15% Warn/5% Error) | **1.33 µs** | 2.82 µs | **2.1× faster** |
-| P95 tail — mixed load | **1.82 µs** | 3.70 µs | **2.0× lower tail** |
-| Allocation 0 props | **80 B** | 161 B | **50% less** |
-| Allocation 1 prop | **299 B** | 361 B | **17% less** |
-| Allocation 3 props | **341 B** | 473 B | **28% less** |
-| Lock contentions @ 4 threads (ConcurrentThroughputBenchmark) | **~0** | 1,575 | **Near-zero** |
-| Backpressure — caller with 10ms SlowSink | **715 ns** | blocked | **Caller never waits** |
-| Concurrent producers 4 threads × 1,000 events | **3,098 µs** | 4,682 µs | **1.5× faster** |
-| Concurrent producers 8 threads × 1,000 events | **6,657 µs** | 8,747 µs | **1.3× faster** |
-| E2E durability — events lost (all 9 sink/producer combinations) | **0** | — | **Zero loss verified** |
+| Hot path no enrichers | 843 ns | 2,672 ns | **3.2× faster** |
+| Hot path all enrichers | 795 ns | 2,672 ns | **3.0× faster** |
+| P95 mixed load | 1.82 µs | 3.70 µs | **2.0× lower tail** |
+| P99 mixed load | 1.33 µs mean | 2.82 µs mean | **2.1× faster** |
+| Allocation 0 props | 80 B | 161 B | **50% less** |
+| Allocation 3 props | 341 B | 473 B | **28% less** |
+| Lock contentions @ 8 threads | 0.2 | 302 | **~1500× less contention** |
+| Caller blocked by slow sink | No (715 ns) | Yes | **Async isolated** |
+| Producer scaling 4 threads | 3.2 ms | 31.1 ms | **9.7× faster** |
+| E2E durability 32 producers | 0 events lost | — | **Verified zero loss** |
+
+Measured on .NET 9.0.20, Windows 11, X64 RyuJIT AVX2. Comparison vs Serilog buffered file sink.
+See [benchmarks/README.md](benchmarks/README.md) for full methodology and raw numbers.
 
 ---
 

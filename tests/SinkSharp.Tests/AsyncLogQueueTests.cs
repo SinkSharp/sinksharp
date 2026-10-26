@@ -105,7 +105,7 @@ public sealed class AsyncLogQueueTests
         await using var q = MakeQueue(captured, capacity: 1000);
 
         // Drain before anything is enqueued
-        q.PendingCount.Should().BeGreaterOrEqualTo(0,
+        q.PendingCount.Should().BeGreaterThanOrEqualTo(0,
             "PendingCount must never go negative");
         await q.DrainAndStopAsync(TimeSpan.FromSeconds(1));
     }

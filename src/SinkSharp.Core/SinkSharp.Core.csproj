@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.0.8</Version>
+    <Version>1.0.9</Version>
     <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp correlation requestid usercontext middleware</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,6 +15,13 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.0.9 — v1.1 feature release
+• Added: ISampler interface + PercentageSampler — probabilistic drop of Debug/Info events before enqueue; Warning/Error/Critical always pass through; ~2ns overhead per IsEnabled() call via Random.Shared
+• Added: SinkSharpBuilder.WithSampling() — three overloads: SamplingOptions dict, rate+maxLevel simple, custom ISampler
+• Added: AsyncLogQueue.TotalSampled counter (exposed via SinkFailureCount sibling)
+• Dashboard: Property filter UI — filter visible events by any structured property key/value; dynamic key dropdown built from visible events; multiple filters AND-ed; filter badges with remove
+• Dashboard: Log event bookmarking/pinning — 🔖 button per row pins events to a sticky Pinned section above the log list; max 10 pins; oldest auto-dropped; clears on Clear All
+
 v1.0.8 — Correctness fixes (production-safe upgrade from 1.0.6/1.0.7)
 • Fixed: shared Task[] buffer in LogPipeline caused data race when 2+ sinks configured — each ProcessAsync now uses ArrayPool&lt;Task&gt; per-invocation
 • Fixed: sink exception now caught per-sink with SinkFailureCount counter — drainer stripe no longer permanently killed by a single bad sink write
@@ -53,15 +60,15 @@ See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions"          Version="9.0.0" />
-    <PackageReference Include="System.Threading.Channels"                          Version="9.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions"          Version="9.0.0" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.0" />
-    <PackageReference Include="Microsoft.Extensions.ObjectPool"                    Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
+    <PackageReference Include="System.Threading.Channels" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.ObjectPool" Version="10.0.14" />
     <!-- IHealthCheck, HealthCheckResult, IHealthChecksBuilder -->
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks"     Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.14" />
     <!-- IHttpContextAccessor, HttpContext, IApplicationBuilder — for RequestIdEnricher, UserContextEnricher, middleware -->
-    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions"            Version="2.2.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.3.13" />
   </ItemGroup>
 
   <ItemGroup>

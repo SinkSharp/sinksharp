@@ -23,7 +23,7 @@ public sealed class ConditionalEnricherTests
 
         logger.Log(LogLevel.Information, "info — enricher should NOT run");
         logger.Log(LogLevel.Warning,     "warning — enricher SHOULD run");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         captured[0].Properties.Should().NotContainKey("Expensive");
         captured[1].Properties["Expensive"].Should().Be("yes");
@@ -43,7 +43,7 @@ public sealed class ConditionalEnricherTests
 
         logger.Log(LogLevel.Debug,   "debug");
         logger.Log(LogLevel.Warning, "warning");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         captured.Should().HaveCount(2);
         captured[0].Properties["Always"].Should().Be("true");

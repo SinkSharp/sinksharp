@@ -28,7 +28,7 @@ public sealed class DynamicLevelTests : IDisposable
 
         logger.Log(LogLevel.Debug, "debug message");
         logger.Log(LogLevel.Warning, "warning message");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         logs.Should().HaveCount(2, "runtime override allows Debug even though startup was Warning");
 
@@ -49,7 +49,7 @@ public sealed class DynamicLevelTests : IDisposable
 
         logger.Log(LogLevel.Debug, "should be dropped");
         logger.Log(LogLevel.Warning, "should pass");
-        await Task.Delay(200);
+        await Task.Delay(200, TestContext.Current.CancellationToken);
 
         logs.Should().HaveCount(1);
         logs[0].Level.Should().Be(LogLevel.Warning);
