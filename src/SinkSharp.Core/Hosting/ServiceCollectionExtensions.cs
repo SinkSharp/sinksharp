@@ -41,6 +41,21 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ILoggerFactory>(factory);
         services.AddSingleton<AsyncLogQueue>(queue);
         services.AddHostedService<SinkSharpHostedService>();
+
+        // If WithUserContext() was called on the builder without an accessor argument,
+        // register the UserContextEnricher singleton here so SinkSharpEnricherStartupService
+        // can resolve it via GetService<UserContextEnricher>().
+        if (builder.HasDeferredUserContext)
+        {
+            services.AddSingleton<UserContextEnricher>(sp =>
+            {
+                var accessor = sp.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+                return builder.DeferredUserContextClaims is { } claims
+                    ? new UserContextEnricher(accessor, claims)
+                    : new UserContextEnricher(accessor);
+            });
+        }
+
         // Wires HTTP context enrichers as caller-thread captures after the container is built.
         services.AddHostedService<SinkSharpEnricherStartupService>();
 

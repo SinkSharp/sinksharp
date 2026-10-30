@@ -37,6 +37,9 @@ public sealed class SinkSharpBuilder
     private readonly List<Func<LogEvent, bool>> _filters = [];  // #12
     private IFormatter _formatter = new DefaultFormatter();
     private ISampler? _sampler;
+    // v1.1: deferred user context — registered as caller-thread capture by SinkSharpEnricherStartupService
+    internal bool      HasDeferredUserContext;
+    internal string[]? DeferredUserContextClaims;
     private AsyncLogQueue? _sharedQueue;
 
     private SinkSharpBuilder() { }
@@ -85,6 +88,23 @@ public sealed class SinkSharpBuilder
     /// </summary>
     public SinkSharpBuilder WithRequestId(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
         => AddEnricher(new RequestIdEnricher(accessor));
+
+    /// <summary>
+    /// Registers user context enrichment (UserId, UserName, UserRole from default JWT claims:
+    /// sub, name, role) as a caller-thread capture — reads from HttpContext on the request
+    /// thread where IHttpContextAccessor works. Safe for anonymous requests (skips silently).
+    /// Call builder.Services.AddHttpContextAccessor() before this.
+    /// </summary>
+    public SinkSharpBuilder WithUserContext()
+    { HasDeferredUserContext = true; DeferredUserContextClaims = null; return this; }
+
+    /// <summary>
+    /// Registers user context enrichment with custom claim types as a caller-thread capture.
+    /// Each claim type is stamped as a property; unknown types use the claim type as the property name.
+    /// Example: .WithUserContext(claims: ["userId", "personaId", "solutionName"])
+    /// </summary>
+    public SinkSharpBuilder WithUserContext(string[] claims)
+    { HasDeferredUserContext = true; DeferredUserContextClaims = claims; return this; }
 
     /// <summary>
     /// Adds the <see cref="Enrichers.UserContextEnricher"/> to stamp authenticated user identity

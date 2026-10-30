@@ -10,8 +10,14 @@ namespace SinkSharp.Tests;
 /// <summary>
 /// Tests for SinkSharpBuilder — configuration, level resolution, sink pipeline.
 /// </summary>
-public sealed class SinkSharpBuilderTests
+public sealed class SinkSharpBuilderTests : IDisposable
 {
+    public SinkSharpBuilderTests()
+        => SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None); // guard against parallel test leakage
+
+    public void Dispose()
+        => SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None); // restore after each test
+
     // ── Level resolution ───────────────────────────────────────────────────────
 
     [Fact]
@@ -91,6 +97,10 @@ public sealed class SinkSharpBuilderTests
     [Fact]
     public async Task BuildLogger_IsEnabled_RespectsMinimumLevel()
     {
+        // Reset global runtime level — DynamicLevelTests may have left it at Debug
+        // because xunit.v3 runs test classes in parallel by default.
+        SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None);
+
         var builder = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Warning);
         var logger  = builder.BuildLogger("Test");
 

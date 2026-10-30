@@ -16,18 +16,17 @@
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
 v1.0.5 — v1.1 Dashboard features
-• Added: Property filter panel — filter by any structured property key/value; dropdown built from visible events; AND-ed with existing filters; badges with remove
-• Added: Log event bookmarking/pinning — 🔖 per row; sticky Pinned section; max 10 pins; auto-drops oldest; cleared on Clear All
-
+• Added: Property filter panel — Props toolbar button; filter by any structured property key/value; dynamic key dropdown built from visible buffer; multiple filters AND-ed with level/text/time; filter badges with remove
+• Added: Log event bookmarking/pinning — 🔖 button per row pins event to sticky Pinned section above log list; max 10 pins; oldest auto-dropped when limit reached; cleared on Clear All
+• Added: "📌 Only" toolbar button — filters main log list to show only pinned events (non-pinned rows faded); auto-disables when last pin is removed
+• Added: "⊞ Pinned" toolbar button — opens full-screen dedicated Pinned view (replaces log list); sticky header with count, Unpin all, Back to logs; clicking any row opens detail panel; auto-closes when last pin removed
+• Both pinned toolbar buttons start disabled; enabled as soon as first event is pinned
 v1.0.4 — Bug fixes
-• Dashboard now connects and streams logs correctly in Worker Service and Console App — DashboardServer was missing DashboardTokenStore DI registration causing hub connection to fail
-• Dashboard page loads with correct auth mode in Worker Service and Console App — __AUTH_MODE__ placeholder was not replaced causing the auth badge to show and block connections
-• CSV export now renders special characters correctly — UTF-8 BOM added so Excel and Windows CSV viewers decode em dashes and non-ASCII characters correctly instead of showing garbled text
-v1.0.3 — Bug fixes + improvements
-• Dashboard page JS syntax error fixed; footer and sidebar version labels corrected
-• CSV export includes all enriched properties as additional columns
-• Export button correctly shows JSON and CSV options
-v1.0.2 — Bug fix: Dashboard page JS syntax error fixed; Export button split into JSON and CSV
+• Dashboard now connects in Worker Service / Console App — DashboardTokenStore DI registration was missing
+• Dashboard auth mode now loads correctly in Worker / Console — __AUTH_MODE__ placeholder not replaced at startup
+• CSV export renders special characters correctly — UTF-8 BOM added
+v1.0.3 — Bug fixes: JS syntax error fixed; version labels corrected; CSV includes enriched properties
+v1.0.2 — Bug fix: JS syntax error; Export split into JSON and CSV
 v1.0.1 — New features: Copy correlation ID, shareable URL, regex search, buffer capacity, CSV export, reconnect indicator
 v1.0.0 — Stable release: real-time SignalR streaming, 500-event buffer, level/service/search filters, 6 auth modes, Redis backplane
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
