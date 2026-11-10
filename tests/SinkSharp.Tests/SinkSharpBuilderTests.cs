@@ -10,8 +10,14 @@ namespace SinkSharp.Tests;
 /// <summary>
 /// Tests for SinkSharpBuilder — configuration, level resolution, sink pipeline.
 /// </summary>
-public sealed class SinkSharpBuilderTests
+public sealed class SinkSharpBuilderTests : IDisposable
 {
+    public SinkSharpBuilderTests()
+        => SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None); // guard against parallel test leakage
+
+    public void Dispose()
+        => SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None); // restore after each test
+
     // ── Level resolution ───────────────────────────────────────────────────────
 
     [Fact]
@@ -82,7 +88,7 @@ public sealed class SinkSharpBuilderTests
         var logger = builder.BuildLogger("MyApp");
         logger.Log(LogLevel.Information, "Test message");
 
-        await Task.Delay(200);
+        await Task.Delay(200, CancellationToken.None);
         captured.Should().NotBeEmpty();
 
         await builder.GetQueue().DisposeAsync();
@@ -91,6 +97,10 @@ public sealed class SinkSharpBuilderTests
     [Fact]
     public async Task BuildLogger_IsEnabled_RespectsMinimumLevel()
     {
+        // Reset global runtime level — DynamicLevelTests may have left it at Debug
+        // because xunit.v3 runs test classes in parallel by default.
+        SinkSharpLoggerFactory.SetGlobalLevel(LogLevel.None);
+
         var builder = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Warning);
         var logger  = builder.BuildLogger("Test");
 
@@ -116,7 +126,7 @@ public sealed class SinkSharpBuilderTests
         logger.Log(LogLevel.Information, "Should be dropped");
         logger.Log(LogLevel.Warning,     "Also dropped");
 
-        await Task.Delay(200);
+        await Task.Delay(200, CancellationToken.None);
         captured.Should().BeEmpty("events below minimum level should not be enqueued");
 
         await builder.GetQueue().DisposeAsync();
@@ -146,7 +156,7 @@ public sealed class SinkSharpBuilderTests
             .WriteTo(sink);
 
         builder.BuildLogger("Cat").Log(LogLevel.Information, "msg");
-        await Task.Delay(200);
+        await Task.Delay(200, CancellationToken.None);
 
         captured[0].Properties["AppName"].Should().Be("TestApp");
         captured[0].Properties["Environment"].Should().Be("Production");
@@ -170,7 +180,7 @@ public sealed class SinkSharpBuilderTests
         logger.Log(LogLevel.Information, "msg");
         CorrelationContext.Current = null;
 
-        await Task.Delay(200);
+        await Task.Delay(200, CancellationToken.None);
         captured[0].Properties["CorrelationId"].Should().Be("test-corr");
 
         await builder.GetQueue().DisposeAsync();
@@ -188,7 +198,7 @@ public sealed class SinkSharpBuilderTests
         var logger = builder.BuildLogger("Cat");
 
         logger.Log(LogLevel.Information, "User {Email} logged in", "alice@example.com");
-        await Task.Delay(200);
+        await Task.Delay(200, CancellationToken.None);
 
         captured[0].Properties["Email"].Should().NotBe("alice@example.com");
         captured[0].Properties["Email"].Should().Be("***@***.***");
@@ -209,7 +219,7 @@ public sealed class SinkSharpBuilderTests
             .WriteTo(new CaptureSink(captured2));
 
         builder.BuildLogger("Cat").Log(LogLevel.Information, "msg");
-        await Task.Delay(200);
+        await Task.Delay(200, CancellationToken.None);
 
         captured1.Should().HaveCount(1);
         captured2.Should().HaveCount(1);

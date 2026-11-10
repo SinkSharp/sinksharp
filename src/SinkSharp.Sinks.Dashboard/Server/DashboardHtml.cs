@@ -148,6 +148,52 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .sa:hover{background:var(--bg3);color:var(--text)}
 .sa.pause-on{background:rgba(245,158,11,.09);border-color:rgba(245,158,11,.31);color:var(--wrn)}
 .sa.clr:hover{border-color:rgba(239,68,68,.31);color:var(--err)}
+
+/* Property filter panel */
+#prop-filter-wrap{position:relative;display:inline-block}
+#prop-filter-panel{display:none;position:absolute;top:calc(100% + 4px);right:0;z-index:200;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:10px;min-width:260px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+#prop-filter-panel.open{display:block}
+#prop-filter-panel h5{font-size:11px;font-weight:600;color:var(--text2);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em}
+.pf-row{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.pf-sel,.pf-inp{font-size:12px;background:var(--bg3);border:1px solid var(--border2);border-radius:4px;color:var(--text);padding:3px 7px;outline:none}
+.pf-sel{flex:0 0 110px}.pf-inp{flex:1;min-width:0}
+.pf-add{padding:3px 8px;font-size:11px;background:var(--accent);border:none;border-radius:4px;color:#fff;cursor:pointer}
+#active-prop-filters{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.pf-badge{display:flex;align-items:center;gap:4px;font-size:11px;background:var(--bg4);border:1px solid var(--border2);border-radius:4px;padding:2px 7px;color:var(--accent2)}
+.pf-badge button{background:none;border:none;cursor:pointer;color:var(--text3);font-size:12px;padding:0;line-height:1}
+
+/* Bookmarks */
+#pinned-section{display:none;border-bottom:1px solid var(--border);background:var(--bg2)}
+#pinned-header{display:flex;align-items:center;gap:8px;padding:5px 10px;font-size:11px;font-weight:600;color:var(--text2);cursor:pointer;user-select:none}
+#pinned-header:hover{color:var(--text)}
+#pinned-count{background:var(--accent);color:#fff;border-radius:10px;padding:1px 6px;font-size:10px}
+#pinned-list{padding:0 6px 6px}
+.pinned-row{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:4px;cursor:pointer;font-size:12px;background:var(--bg3);margin-bottom:3px;border:1px solid var(--border2)}
+.pinned-row:hover{border-color:var(--accent)}
+.pinned-row-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)}
+.pinned-row-lvl{font-size:10px;font-weight:700;opacity:.8}
+.pinned-unpin{background:none;border:none;cursor:pointer;color:var(--text3);font-size:13px;padding:0;line-height:1;flex-shrink:0}
+.pinned-unpin:hover{color:var(--err)}
+.log-row .bookmark-btn{display:none;background:none;border:none;cursor:pointer;color:var(--text3);font-size:12px;padding:0 3px;line-height:1;flex-shrink:0}
+/* Pinned-only mode */
+/* Pinned toolbar buttons — enabled/highlighted when pins exist */
+#btn-pinned-only.on,#btn-pinned-view.on{background:rgba(245,158,11,.12);color:var(--wrn);border-color:rgba(245,158,11,.45)}
+#btn-pinned-only:not([disabled]):hover,#btn-pinned-view:not([disabled]):hover{background:var(--bg3);color:var(--text)}
+#pinned-view{display:none;flex:1;overflow-y:auto;font-family:var(--mono)}
+#pinned-view .pv-empty{padding:32px;text-align:center;color:var(--text3);font-size:13px}
+#pinned-view .pv-row{display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .1s}
+#pinned-view .pv-row:hover{background:var(--bg2)}
+#pinned-view .pv-row.selected{background:var(--bg4)}
+#pinned-view .pv-meta{display:flex;align-items:center;gap:6px;flex-shrink:0;min-width:130px}
+#pinned-view .pv-time{font-size:10px;color:var(--text3)}
+#pinned-view .pv-msg{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--text2)}
+#pinned-view .pv-cat{font-size:10px;color:var(--text3);flex-shrink:0;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pinned-view .pv-unpin{background:none;border:none;cursor:pointer;color:var(--text3);font-size:12px;padding:0 4px;flex-shrink:0}
+#pinned-view .pv-unpin:hover{color:var(--err)}
+/* Visual indicator that pinned-only filter is active in main log list */
+#log-list.pinned-only-mode .log-row:not(.bookmarked){opacity:0.18;pointer-events:none}
+.log-row:hover .bookmark-btn{display:inline}
+.log-row.bookmarked .bookmark-btn{display:inline;color:#f59e0b}
 .sa svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 
 /* ── LOG LIST HEADER ── */
@@ -274,6 +320,23 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     <button class="tb-btn" id="btn-token-clear" onclick="clearToken()" style="display:none" title="Clear token">
       🔑 Token ✕
     </button>
+    <div id="prop-filter-wrap">
+      <button class="tb-btn" id="btn-prop-filter" onclick="togglePropFilterPanel()" title="Filter by property">
+        <svg viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="12" y1="18" x2="12" y2="18"/></svg>
+        Props
+      </button>
+      <div id="prop-filter-panel">
+        <h5>Filter by property</h5>
+        <div class="pf-row">
+          <select id="pf-key" class="pf-sel"><option value="">— key —</option></select>
+          <input  id="pf-val" class="pf-inp" placeholder="value…" onkeydown="if(event.key==='Enter')addPropFilter()"/>
+          <button class="pf-add" onclick="addPropFilter()">+</button>
+        </div>
+        <div id="active-prop-filters"></div>
+      </div>
+    </div>
+    <button class="tb-btn" id="btn-pinned-only" onclick="togglePinnedOnly()" title="Show only pinned events" disabled style="opacity:.4;cursor:default">📌 Only</button>
+    <button class="tb-btn" id="btn-pinned-view" onclick="togglePinnedView()" title="Toggle pinned view" disabled style="opacity:.4;cursor:default">⊞ Pinned</button>
     <button class="tb-btn" id="btn-theme" onclick="toggleTheme()" title="Toggle dark/light mode" style="padding:3px 8px;font-size:13px">🌙</button>
   </div>
 </div>
@@ -360,7 +423,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     </div>
 
     <div class="sb-foot">
-      <div class="sb-ver" id="sb-ver">v1.0.8</div>
+      <div class="sb-ver" id="sb-ver">v1.0.5</div>
     </div>
   </div>
 
@@ -402,6 +465,20 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
       <span class="lh right">Service</span>
     </div>
 
+    <!-- PINNED / BOOKMARKED EVENTS -->
+    <div id="pinned-section">
+      <div id="pinned-header" onclick="togglePinnedSection()">
+        🔖 Pinned <span id="pinned-count">0</span>
+        <span id="pinned-chevron" style="margin-left:auto;font-size:10px">▼</span>
+      </div>
+      <div id="pinned-list"></div>
+    </div>
+
+    <!-- PINNED VIEW — full-screen pinned-only panel -->
+    <div id="pinned-view">
+      <div class="pv-empty" id="pv-empty">No pinned events yet. Click 🔖 on any log row to pin it.</div>
+    </div>
+
     <!-- LOG LIST -->
     <div id="log-list">
       <div id="empty-state">
@@ -437,7 +514,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <span class="ft-item">Showing: <b id="ft-show">0</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v1.0.8 · Dashboard v1.0.4</span>
+  <span class="ft-item right">SinkSharp v1.0.9 · Dashboard v1.0.5</span>
 </div>
 
 <script>
@@ -559,6 +636,11 @@ function buildConnection() {
 // ══════════════════════════════════════════════════════════════════════
 let allEvents    = [];
 let filtered     = [];
+let pinnedIds    = new Set();   // v1.1 bookmarking — set of pinned event IDs
+let propFilters  = [];          // v1.1 property filter — [{key, value}]
+let pinnedOpen      = true;   // pinned section collapse state
+let pinnedOnlyMode  = false;  // filter main list to pinned events only
+let pinnedViewOpen  = false;  // full-screen pinned view replaces log list
 let paused       = false;
 let autoScroll   = true;
 let pendingFlush = [];
@@ -651,6 +733,8 @@ function updateCounts() {
 }
 
 function matchesFilter(e) {
+    // "📌 Only" mode — show only pinned events
+    if (pinnedOnlyMode && !pinnedIds.has(e.id)) return false;
     if (activeLevel) {
         if (activeLevel === 'ERR' && e.levelShort !== 'ERR' && e.levelShort !== 'CRT') return false;
         else if (activeLevel !== 'ERR' && e.levelShort !== activeLevel) return false;
@@ -671,6 +755,15 @@ function matchesFilter(e) {
             const msg = (e.message || e.renderedMessage || e.messageTemplate || '').toLowerCase();
             const cat = (e.category || '').toLowerCase();
             if (!msg.includes(q) && !cat.includes(q) && !(e.correlationId||'').toLowerCase().includes(q)) return false;
+        }
+    }
+    // v1.1 property filter
+    if (propFilters.length > 0) {
+        for (const pf of propFilters) {
+            const props = e.properties || {};
+            const val   = props[pf.key];
+            const strVal = val !== undefined && val !== null ? String(val) : '';
+            if (!strVal.toLowerCase().includes(pf.value.toLowerCase())) return false;
         }
     }
     return true;
@@ -721,14 +814,16 @@ function rowHtml(e, animate) {
     const sel  = e.id === selectedId ? ' selected' : '';
     const anim = animate ? ' row-new' : '';
     const svc  = (e.category || '').split('.').pop() || '';
-    return `<div class="log-row${sel}${anim}" data-id="${e.id}">
+    const isPinned = pinnedIds.has(e.id);
+    const pinnedCls = isPinned ? ' bookmarked' : '';
+    return `<div class="log-row${sel}${anim}${pinnedCls}" data-id="${e.id}">
       <span class="log-time">${esc(time)}</span>
       <span class="log-lvl ${lvlClass}">${esc(e.levelShort||'INF')}</span>
       <span class="log-msg ${msgClass}">${esc(e.message || e.renderedMessage || e.messageTemplate || '')}</span>
-      <span class="log-svc" title="${esc(e.category||'')}">${esc(svc)}</span>
+      <span class="log-svc" title="${esc(e.category||'')}"}>${esc(svc)}</span>
+      <button class="bookmark-btn" onclick="event.stopPropagation();togglePin('${e.id}')" title="${isPinned?'Unpin':'Pin'}">${isPinned?'📌':'🔖'}</button>
     </div>`;
 }
-
 // ══════════════════════════════════════════════════════════════════════
 // DETAIL PANEL
 // ══════════════════════════════════════════════════════════════════════
@@ -928,6 +1023,13 @@ function rebuildServiceList() {
 }
 
 function clearAll() {
+    pinnedIds.clear();
+    propFilters = [];
+    if (pinnedOnlyMode) togglePinnedOnly();
+    if (pinnedViewOpen) closePinnedView();
+    renderPinnedSection();
+    renderPropFilterBadges();
+    updatePropFilterBtn();
     allEvents = []; filtered = [];
     document.getElementById('log-list').innerHTML = EMPTY_HTML;
     selectedId = null;
@@ -941,6 +1043,250 @@ function clearAll() {
     updateCounts(); rebuildServiceList(); updateFooter();
     history.replaceState(null, '', location.pathname + location.search);
 }
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.1 — PROPERTY FILTER
+// ══════════════════════════════════════════════════════════════════════
+
+function togglePropFilterPanel() {
+    const panel = document.getElementById('prop-filter-panel');
+    const isOpen = panel.classList.toggle('open');
+    document.getElementById('btn-prop-filter').classList.toggle('on', isOpen);
+    if (isOpen) rebuildPropKeyDropdown();
+    // Close on outside click
+    if (isOpen) {
+        setTimeout(() => {
+            document.addEventListener('click', closePropPanelOutside, {once:true});
+        }, 0);
+    }
+}
+
+function closePropPanelOutside(e) {
+    const wrap = document.getElementById('prop-filter-wrap');
+    if (wrap && !wrap.contains(e.target)) {
+        document.getElementById('prop-filter-panel').classList.remove('open');
+        document.getElementById('btn-prop-filter').classList.remove('on');
+    }
+}
+
+function rebuildPropKeyDropdown() {
+    const keys = new Set();
+    allEvents.forEach(e => {
+        if (e.properties) Object.keys(e.properties).forEach(k => keys.add(k));
+    });
+    const sel = document.getElementById('pf-key');
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">— key —</option>' +
+        [...keys].sort().map(k => `<option value="${esc(k)}"${k===prev?' selected':''}>${esc(k)}</option>`).join('');
+}
+
+function addPropFilter() {
+    const key = document.getElementById('pf-key').value.trim();
+    const val = document.getElementById('pf-val').value.trim();
+    if (!key || !val) return;
+    // Avoid duplicates
+    if (propFilters.some(f => f.key === key && f.value === val)) return;
+    propFilters.push({key, value: val});
+    document.getElementById('pf-val').value = '';
+    renderPropFilterBadges();
+    renderAll();
+    updatePropFilterBtn();
+}
+
+function removePropFilter(idx) {
+    propFilters.splice(idx, 1);
+    renderPropFilterBadges();
+    renderAll();
+    updatePropFilterBtn();
+}
+
+function renderPropFilterBadges() {
+    const container = document.getElementById('active-prop-filters');
+    if (!propFilters.length) { container.innerHTML = ''; return; }
+    container.innerHTML = propFilters.map((f, i) =>
+        `<div class="pf-badge">
+            <span>${esc(f.key)}</span>
+            <span style="color:var(--text3)">=</span>
+            <span>${esc(f.value)}</span>
+            <button onclick="removePropFilter(${i})" title="Remove filter">✕</button>
+         </div>`
+    ).join('');
+}
+
+function updatePropFilterBtn() {
+    document.getElementById('btn-prop-filter')
+        .classList.toggle('on', propFilters.length > 0);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.1 — BOOKMARKING / PIN
+// ══════════════════════════════════════════════════════════════════════
+
+const MAX_PINS = 10;
+
+function togglePin(id) {
+    if (pinnedIds.has(id)) {
+        pinnedIds.delete(id);
+    } else {
+        if (pinnedIds.size >= MAX_PINS) {
+            // Drop the oldest pin
+            pinnedIds.delete(pinnedIds.values().next().value);
+        }
+        pinnedIds.add(id);
+    }
+    renderPinnedSection();
+    // Auto-close pinned view when last pin is removed
+    if (pinnedViewOpen) {
+        if (pinnedIds.size === 0) closePinnedView();
+        else renderPinnedView();
+    }
+    if (pinnedOnlyMode) {
+        if (pinnedIds.size === 0) togglePinnedOnly();
+        else renderAll();
+    }
+    // Re-render the row in list to update bookmark icon and class
+    document.querySelectorAll('.log-row').forEach(r => {
+        if (r.dataset.id === id) {
+            const e = allEvents.find(x => x.id === id);
+            if (e) {
+                const newHtml = rowHtml(e, false);
+                const tmp = document.createElement('div');
+                tmp.innerHTML = newHtml;
+                const newRow = tmp.firstChild;
+                newRow.addEventListener('click', () => selectRow(id));
+                r.replaceWith(newRow);
+            }
+        }
+    });
+}
+
+function renderPinnedSection() {
+    const section  = document.getElementById('pinned-section');
+    const list     = document.getElementById('pinned-list');
+    const countEl  = document.getElementById('pinned-count');
+    const count    = pinnedIds.size;
+    countEl.textContent = count;
+    section.style.display = count > 0 ? '' : 'none';
+    // Enable / disable toolbar buttons based on whether anything is pinned
+    const hasPin = count > 0;
+    const btnOnly = document.getElementById('btn-pinned-only');
+    const btnView = document.getElementById('btn-pinned-view');
+    if (btnOnly) { btnOnly.disabled = !hasPin; btnOnly.style.opacity = hasPin ? '' : '.4'; btnOnly.style.cursor = hasPin ? '' : 'default'; }
+    if (btnView) { btnView.disabled = !hasPin; btnView.style.opacity = hasPin ? '' : '.4'; btnView.style.cursor = hasPin ? '' : 'default'; }
+
+    if (!pinnedOpen) { list.style.display = 'none'; return; }
+    list.style.display = '';
+
+    if (!count) { list.innerHTML = ''; return; }
+    const rows = [...pinnedIds].map(id => {
+        const e = allEvents.find(x => x.id === id);
+        if (!e) return '';
+        const msg = (e.message || e.renderedMessage || e.messageTemplate || '').slice(0, 80);
+        const time = new Date(e.timestamp).toLocaleTimeString('en-GB',
+            {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+        return `<div class="pinned-row" onclick="selectRow('${id}')">
+            <span class="pinned-row-lvl lvl-${e.levelShort||'INF'}">${esc(e.levelShort||'INF')}</span>
+            <span class="pinned-row-msg" title="${esc(msg)}">${esc(msg)}</span>
+            <span style="font-size:10px;color:var(--text3);flex-shrink:0">${time}</span>
+            <button class="pinned-unpin" onclick="event.stopPropagation();togglePin('${id}')" title="Unpin">✕</button>
+         </div>`;
+    });
+    list.innerHTML = rows.join('');
+}
+
+function togglePinnedSection() {
+    pinnedOpen = !pinnedOpen;
+    document.getElementById('pinned-chevron').textContent = pinnedOpen ? '▼' : '▶';
+    renderPinnedSection();
+}
+
+// ── "📌 Only" — filter main log list to show only pinned events ────────────
+function togglePinnedOnly() {
+    if (pinnedViewOpen) closePinnedView();
+    pinnedOnlyMode = !pinnedOnlyMode;
+    const btn  = document.getElementById('btn-pinned-only');
+    const list = document.getElementById('log-list');
+    btn.classList.toggle('on', pinnedOnlyMode);
+    list.classList.toggle('pinned-only-mode', pinnedOnlyMode);
+    renderAll();
+}
+
+// ── "⊞ View all" — full-screen pinned-only panel ──────────────────────────
+function togglePinnedView() {
+    if (pinnedViewOpen) closePinnedView(); else openPinnedView();
+}
+
+function openPinnedView() {
+    if (pinnedOnlyMode) togglePinnedOnly();
+    pinnedViewOpen = true;
+    document.getElementById('log-list').style.display    = 'none';
+    document.getElementById('pinned-view').style.display = 'flex';
+    document.getElementById('pinned-view').style.flexDirection = 'column';
+    document.getElementById('btn-pinned-view')?.classList.add('on');
+    renderPinnedView();
+}
+
+function closePinnedView() {
+    pinnedViewOpen = false;
+    document.getElementById('pinned-view').style.display = 'none';
+    document.getElementById('log-list').style.display    = '';
+    document.getElementById('btn-pinned-view')?.classList.remove('on');
+}
+
+function renderPinnedView() {
+    const pv = document.getElementById('pinned-view');
+    if (!pinnedViewOpen) return;
+
+    if (!pinnedIds.size) {
+        pv.innerHTML = `<div class="pv-empty" style="display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 24px">
+            <div style="font-size:32px">🔖</div>
+            <div style="font-size:14px;color:var(--text2)">No pinned events</div>
+            <div style="font-size:12px;color:var(--text3)">Click 🔖 on any log row to pin it here.</div>
+            <button onclick="closePinnedView()" style="margin-top:8px;padding:7px 20px;font-size:13px;font-weight:600;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);cursor:pointer">
+                ← Back to logs
+            </button>
+        </div>`;
+        return;
+    }
+
+    const rows = [...pinnedIds].map(id => {
+        const e = allEvents.find(x => x.id === id);
+        if (!e) return '';
+        const msg  = (e.message || e.renderedMessage || e.messageTemplate || '');
+        const time = new Date(e.timestamp).toLocaleTimeString('en-GB',
+            {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+        const cat  = (e.category || '').split('.').pop() || '';
+        const isSelected = e.id === (window._selectedId || '');
+        return `<div class="pv-row${isSelected?' selected':''}" data-id="${e.id}" onclick="selectRow('${e.id}');document.querySelectorAll('.pv-row').forEach(r=>r.classList.toggle('selected',r.dataset.id==='${e.id}'))">
+            <div class="pv-meta">
+                <span class="log-lvl lvl-${e.levelShort||'INF'}" style="font-size:10px">${esc(e.levelShort||'INF')}</span>
+                <span class="pv-time">${time}</span>
+            </div>
+            <span class="pv-msg" title="${esc(msg)}">${esc(msg)}</span>
+            <span class="pv-cat" title="${esc(e.category||'')}">${esc(cat)}</span>
+            <button class="pv-unpin" onclick="event.stopPropagation();togglePin('${e.id}')" title="Unpin">✕</button>
+        </div>`;
+    });
+
+    // Header bar with count + close button
+    const header = `<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);font-size:11px;font-weight:600;color:var(--text2);background:var(--bg2);position:sticky;top:0;z-index:2">
+        🔖 Pinned events — <span style="color:var(--accent)">${pinnedIds.size}</span>
+        <button onclick="clearPinnedView()" style="margin-left:auto;font-size:10px;padding:2px 8px;border-radius:4px;border:1px solid var(--border2);background:transparent;color:var(--err);cursor:pointer" title="Unpin all">Unpin all</button>
+        <button onclick="closePinnedView()" style="font-size:11px;padding:3px 10px;border-radius:4px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);cursor:pointer;font-weight:500" title="Back to log list">← Back to logs</button>
+    </div>`;
+
+    pv.innerHTML = header + rows.join('');
+}
+
+function clearPinnedView() {
+    pinnedIds.clear();
+    renderPinnedSection();
+    // Refresh bookmark icons in log list
+    document.querySelectorAll('.log-row.bookmarked').forEach(r => r.classList.remove('bookmarked'));
+    // Return to log list immediately — no point staying in empty pinned view
+    closePinnedView();
+}
+
 
 // ══════════════════════════════════════════════════════════════════════
 // PAUSE / AUTOSCROLL / EXPORT

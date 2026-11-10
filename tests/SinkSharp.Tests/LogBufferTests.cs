@@ -198,7 +198,7 @@ public sealed class LogBufferTests
         threads.ForEach(t => t.Join());
 
         // Should not throw and count should be capped at capacity
-        buf.GetAll().Count().Should().BeLessOrEqualTo(100);
+        buf.GetAll().Count().Should().BeLessThanOrEqualTo(100);
     }
 
     [Fact]
@@ -221,8 +221,8 @@ public sealed class LogBufferTests
         threads.ForEach(t => t.Start());
         threads.ForEach(t => t.Join());
 
-        buf.ErrorCount.Should().BeGreaterOrEqualTo(0);
-        buf.WarnCount.Should().BeGreaterOrEqualTo(0);
-        buf.InfoCount.Should().BeGreaterOrEqualTo(0);
+        buf.ErrorCount.Should().BeGreaterThanOrEqualTo(0);
+        buf.WarnCount.Should().BeGreaterThanOrEqualTo(0);
+        buf.InfoCount.Should().BeGreaterThanOrEqualTo(0);
     }
 }

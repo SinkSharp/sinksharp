@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using SinkSharp.Core.Queue;
+using SinkSharp.Core.Sampling;
 
 namespace SinkSharp.Core;
 
@@ -10,6 +11,7 @@ public sealed class SinkSharpLoggerFactory : ILoggerFactory
     private readonly LogLevel                      _defaultLevel;
     private readonly Dictionary<string, LogLevel>   _categoryLevels;
     private readonly List<Func<LogEvent, bool>>?    _filters;
+    private readonly ISampler?                         _sampler;
 
     // #11 — Dynamic minimum level at runtime.
     // volatile ensures reads on any thread see the latest write without a lock.
@@ -41,19 +43,21 @@ public sealed class SinkSharpLoggerFactory : ILoggerFactory
         AsyncLogQueue queue,
         LogLevel defaultLevel,
         Dictionary<string, LogLevel>? categoryLevels = null,
-        List<Func<LogEvent, bool>>? filters = null)
+        List<Func<LogEvent, bool>>? filters = null,
+        ISampler? sampler = null)
     {
         _queue          = queue;
         _defaultLevel   = defaultLevel;
         _categoryLevels = categoryLevels ?? [];
         _filters        = filters;
+        _sampler        = sampler;
     }
 
     /// <inheritdoc/>
     public ILogger CreateLogger(string categoryName)
     {
         var level = ResolveLevelForCategory(categoryName);
-        return new SinkSharpLogger(categoryName, _queue, level, this, _filters);
+        return new SinkSharpLogger(categoryName, _queue, level, this, _filters, _sampler);
     }
 
     /// <inheritdoc/>

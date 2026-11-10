@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using SinkSharp.Core.Abstractions;
 using SinkSharp.Core.Enrichers;
 using SinkSharp.Core.Pipeline;
 using SinkSharp.Core.Queue;
@@ -41,7 +42,7 @@ internal sealed class SinkSharpEnricherStartupService : IHostedService
             {
                 var ctx = accessor.HttpContext;
                 if (ctx is null) return;
-                if (ctx.Request.Method    is { } m) e.Properties.TryAdd("HttpMethod",  m);
+                if (ctx.Request.Method     is { } m) e.Properties.TryAdd("HttpMethod",  m);
                 if (ctx.Request.Path.Value is { } p) e.Properties.TryAdd("RequestPath", p);
             });
 
@@ -55,20 +56,39 @@ internal sealed class SinkSharpEnricherStartupService : IHostedService
                     e.Properties.TryAdd("ElapsedMs", sw.ElapsedMilliseconds);
             });
 
-        if (_sp.GetService<UserContextEnricher>() is not null)
+        // UserContextEnricher: delegate to the registered singleton so that custom
+        // claim types configured via AddSinkSharpUserContext(claims: [...]) are
+        // honoured. The old code hardcoded "sub"/"name"/"role" and ignored the
+        // caller's configuration entirely.
+        // DirectBag is created fresh per invocation — thread-safe, no shared state.
+        if (_sp.GetService<UserContextEnricher>() is { } userEnricher)
             LogPipeline.RegisterHttpContextEnricher(e =>
-            {
-                var ctx = accessor.HttpContext;
-                if (ctx is null) return;
-                var user = ctx.User;
-                if (user.Identity?.IsAuthenticated != true) return;
-                if (user.FindFirst("sub")?.Value  is { } id)   e.Properties.TryAdd("UserId",   id);
-                if (user.FindFirst("name")?.Value is { } name) e.Properties.TryAdd("UserName", name);
-                if (user.FindFirst("role")?.Value is { } role) e.Properties.TryAdd("UserRole", role);
-            });
+                userEnricher.Enrich(e, new DirectBag(e)));
 
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>
+/// Per-invocation <see cref="IPropertyBag"/> that writes directly into a
+/// <see cref="LogEvent"/>'s property dictionary.
+/// Created fresh on each caller-thread capture invocation — no shared state,
+/// thread-safe under concurrent HTTP requests.
+/// Allows <see cref="UserContextEnricher.Enrich"/> to be reused from the
+/// HTTP-thread capture lambda without duplicating claim-extraction logic.
+/// </summary>
+internal sealed class DirectBag(LogEvent e) : IPropertyBag
+{
+    /// <inheritdoc/>
+    public void AddOrUpdate(string key, object? value)
+        => e.Properties.TryAdd(key, value);
+
+    /// <inheritdoc/>
+    public bool TryGet(string key, out object? value)
+        => e.Properties.TryGetValue(key, out value!);
+
+    /// <inheritdoc/>
+    public IEnumerable<KeyValuePair<string, object?>> All => e.Properties;
 }

@@ -29,8 +29,8 @@ public sealed class PerSinkMinLevelTests
             new SinkSharp.Core.Pipeline.DefaultFormatter());
 
         // Act
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,   "debug",   [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Warning,  "warning", [], null, null));
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,   "debug",   [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Warning,  "warning", [], null, null), CancellationToken.None);
 
         // Assert
         captured.Should().HaveCount(2);
@@ -50,10 +50,10 @@ public sealed class PerSinkMinLevelTests
             new SinkSharp.Core.Pipeline.DefaultFormatter());
 
         // Act
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,       "debug",    [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information,  "info",     [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Warning,      "warning",  [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Error,        "error",    [], null, null));
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,       "debug",    [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information,  "info",     [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Warning,      "warning",  [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Error,        "error",    [], null, null), CancellationToken.None);
 
         // Assert
         captured.Should().HaveCount(2, "Debug and Info are below Warning");
@@ -78,10 +78,10 @@ public sealed class PerSinkMinLevelTests
             new SinkSharp.Core.Pipeline.DefaultFormatter());
 
         // Act
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,       "debug",   [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information,  "info",    [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Warning,      "warning", [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Error,        "error",   [], null, null));
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,       "debug",   [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information,  "info",    [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Warning,      "warning", [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Error,        "error",   [], null, null), CancellationToken.None);
 
         // Assert
         consoleLogs.Should().HaveCount(4, "console gets Debug+");
@@ -106,8 +106,8 @@ public sealed class PerSinkMinLevelTests
             sinkLevels: [LogLevel.None],  // explicit sentinel → pass-through
             new SinkSharp.Core.Pipeline.DefaultFormatter());
 
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,    "d", [], null, null));
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Critical,  "c", [], null, null));
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Debug,    "d", [], null, null), CancellationToken.None);
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Critical,  "c", [], null, null), CancellationToken.None);
 
         captured.Should().HaveCount(2, "LogLevel.None is the pass-through sentinel");
     }
@@ -132,7 +132,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Error,        "error message");
         logger.Log(LogLevel.Critical,     "critical message");
 
-        await Task.Delay(300);
+        await Task.Delay(300, CancellationToken.None);
 
         // Assert
         fileLogs.Should().HaveCount(3, "only Warning/Error/Critical pass the per-sink guard");
@@ -163,7 +163,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Warning,      "warning");
         logger.Log(LogLevel.Error,        "error");
 
-        await Task.Delay(300);
+        await Task.Delay(300, CancellationToken.None);
 
         consoleLogs.Should().HaveCount(4, "console receives Debug+");
         fileLogs.Should().HaveCount(2,    "file receives Warning+");
@@ -184,7 +184,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Debug,    "debug");
         logger.Log(LogLevel.Warning,  "warning");
 
-        await Task.Delay(300);
+        await Task.Delay(300, CancellationToken.None);
 
         captured.Should().HaveCount(2, "WriteTo without minLevel never filters");
 
@@ -206,7 +206,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Information,  "info — dropped by global");
         logger.Log(LogLevel.Warning,      "warning — passes both");
 
-        await Task.Delay(300);
+        await Task.Delay(300, CancellationToken.None);
 
         captured.Should().HaveCount(1, "global level gates before per-sink level");
         captured[0].Level.Should().Be(LogLevel.Warning);
@@ -234,7 +234,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Error,    "e");
         logger.Log(LogLevel.Critical, "c");
 
-        await Task.Delay(300);
+        await Task.Delay(300, CancellationToken.None);
 
         logs1.Should().HaveCount(4, "sink1: Debug+");
         logs2.Should().HaveCount(2, "sink2: Error+");

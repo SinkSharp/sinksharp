@@ -127,7 +127,7 @@ public sealed class DefaultFormatterTests
     {
         var ev = MakeEvent("Order {Id}", [99]);
         var pipeline = new LogPipeline(LogLevel.Information, [], [], _formatter);
-        await pipeline.ProcessAsync(ev);
+        await pipeline.ProcessAsync(ev, CancellationToken.None);
 
         ev.RenderedMessage.Should().Be("Order 99");
     }

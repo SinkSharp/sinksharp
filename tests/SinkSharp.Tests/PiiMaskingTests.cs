@@ -165,7 +165,7 @@ public sealed class PiiMaskingTests
             "Contact alice@example.com for help",
             [], null, null);
 
-        await pipeline.ProcessAsync(ev);
+        await pipeline.ProcessAsync(ev, CancellationToken.None);
 
         renderedMessages.Should().NotBeEmpty();
         renderedMessages[0].Should().NotContain("alice@example.com");

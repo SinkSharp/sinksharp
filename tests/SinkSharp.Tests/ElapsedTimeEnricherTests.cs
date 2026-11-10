@@ -61,7 +61,7 @@ public sealed class ElapsedTimeEnricherTests
         enricher.Enrich(e1, new TestPropertyBag(e1));
         var first = (long)e1.Properties["ElapsedMs"]!;
 
-        await Task.Delay(50);
+        await Task.Delay(50, CancellationToken.None);
 
         var e2 = new LogEvent(LogLevel.Information, "second", [], null, null);
         enricher.Enrich(e2, new TestPropertyBag(e2));

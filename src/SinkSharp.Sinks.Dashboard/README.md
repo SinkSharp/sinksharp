@@ -10,8 +10,8 @@ Mounts on your existing app at the same host and port. No extra process, no extr
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.8
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.4
+dotnet add package SinkSharp.Core --version 1.0.9
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.5
 ```
 
 ---
@@ -31,7 +31,8 @@ builder.Services.AddSinkSharp(options => options
 builder.Services.AddSinkSharpDashboard(dashSink);
 
 var app = builder.Build();
-app.UseSinkSharpDashboard("/sinksharp/dashboard");
+app.UseSinkSharp();                                   // correlation middleware
+app.UseSinkSharpDashboard("/sinksharp/dashboard");    // mounts on existing host/port
 // → https://localhost:5001/sinksharp/dashboard
 ```
 
@@ -55,6 +56,7 @@ dotnet add package Microsoft.AspNetCore.SignalR.StackExchangeRedis
 ```
 
 ```csharp
+// Replace AddSinkSharpDashboard() with:
 builder.Services.AddSinkSharpDashboardRedis(dashSink, signalR =>
     signalR.AddStackExchangeRedis(
         builder.Configuration["Redis:ConnectionString"],
@@ -89,7 +91,7 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 ```
 
 The dashboard shows a JWT input bar. Paste your token — events stream immediately.
-Token expiry is decoded from the `exp` claim and a refresh bar appears 60s before expiry.
+Token expiry is decoded from the `exp` claim and a refresh bar appears 60 s before expiry.
 Live logs update without a page refresh when you paste a new token.
 
 ### Named policy
@@ -153,27 +155,32 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 
 ---
 
-## Features
+## Dashboard features
 
-- Real-time event stream via SignalR WebSocket
-- Buffer replay — last 500 events on connect
-- Level filter (All / Error / Critical / Warning / Info / Debug)
-- Full-text search by message, service, or correlation ID
-- Click correlation ID to trace a complete request
-- Properties tab with structured key/value display
-- Stack trace tab for exceptions
-- Time filter — All / last 5m / 30m / 1h
-- Export visible events as JSON
-- Dark / light theme toggle
-- PII-masked values displayed correctly
-- Works with `UsePathBase()`, reverse proxy, Kubernetes ingress
-- Copy correlation ID to clipboard — ⧉ button in detail panel, 1.5s confirmation
-- Shareable URL with active filters — filters encoded in URL hash, restored on page load
-- Regex search toggle — `.*` button switches between plain text and RegExp search
-- Buffer capacity in stats bar — shows actual configured capacity, not hardcoded 500
-- CSV export alongside JSON — Export button offers JSON and CSV formats
-- Reconnect indicator — topbar shows `Reconnecting (attempt N)…` and flashes `Reconnected`
-- JWT expiry warning — 60s before expiry, token bar reappears
+| Feature | Version |
+|---|---|
+| Real-time SignalR event stream | v1.0.0 |
+| Buffer replay — last 500 events on connect | v1.0.0 |
+| Level filter (All / Error / Critical / Warning / Info / Debug) | v1.0.0 |
+| Full-text search by message, service, or correlation ID | v1.0.0 |
+| Click correlation ID to trace a complete request | v1.0.0 |
+| Properties tab with structured key/value display | v1.0.0 |
+| Stack trace tab for exceptions | v1.0.0 |
+| Time filter — All / last 5m / 30m / 1h | v1.0.0 |
+| Dark / light theme toggle | v1.0.0 |
+| Bearer JWT auth, shared token, IP allowlist, Basic auth, named policy | v1.0.0 |
+| Queue stats — pending / processed / dropped | v1.0.0 |
+| Copy correlation ID to clipboard — ⧉ button in detail panel | v1.0.1 |
+| Shareable URL with active filters — encoded in URL hash | v1.0.1 |
+| Regex search toggle — `.*` button switches plain text / RegExp | v1.0.1 |
+| Buffer capacity in stats bar — reads actual configured capacity | v1.0.1 |
+| CSV export alongside JSON | v1.0.1 |
+| Reconnect indicator — shows `Reconnecting (attempt N)…` in topbar | v1.0.1 |
+| JWT expiry warning — token bar reappears 60 s before expiry | v1.0.1 |
+| **Property filter panel** — filter by any structured property key/value | **v1.0.5** |
+| **Log event bookmarking / pinning** — sticky Pinned section, max 10 pins | **v1.0.5** |
+| **📌 Only toolbar button** — show only pinned in main log list | **v1.0.5** |
+| **⊞ Pinned toolbar button** — full-screen pinned view, auto-closes on last unpin | **v1.0.5** |
 
 ---
 
@@ -181,57 +188,47 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | 1.0.5 |
+| SinkSharp.Core | ≥ 1.0.9 |
 | Microsoft.AspNetCore.SignalR | via framework |
 
 ---
 
 ## Release notes
 
+### v1.0.5
+- **Property filter panel** — `Props` toolbar button opens a panel to filter by any structured property key/value. Dynamic key dropdown built from events in the current buffer. Multiple filters AND-ed with existing level/text/time filters. Filter badges with individual remove.
+- **Log event bookmarking / pinning** — 🔖 button per row. Sticky `Pinned` section above log list. Max 10 pins; oldest auto-dropped when limit reached. Cleared on `Clear All` and page refresh.
+- **`📌 Only` toolbar button** — filters main log list to pinned events only; non-pinned rows faded to 18% opacity. Auto-disables when last pin is removed.
+- **`⊞ Pinned` toolbar button** — full-screen dedicated Pinned view replacing the log list. Sticky header with count, `Unpin all`, `← Back to logs`. Auto-closes when last pin is removed; click again to close.
+
 ### v1.0.4
-- Dashboard connects correctly in Worker Service and Console App — DashboardServer DI registration fixed
-- Auth mode correctly applied in standalone server — __AUTH_MODE__ placeholder replacement added
-- CSV export renders non-ASCII characters correctly — UTF-8 BOM added
+- Fixed: Dashboard now connects in Worker Service / Console App — `DashboardTokenStore` DI registration was missing; dashboard failed to connect silently
+- Fixed: Auth mode now loads correctly in standalone server — `__AUTH_MODE__` placeholder not replaced at startup
+- Fixed: CSV export renders special characters correctly — UTF-8 BOM added for Excel / Windows compatibility
 
 ### v1.0.3
-- Fixed JS SyntaxError (`Unexpected end of input`) — `matchesFilter()` had mismatched braces
-  introduced by the regex search feature; dashboard page failed to load entirely
-- Fixed footer version — was hardcoded `SinkSharp v1.0.4 · Dashboard v1.0.0`; now `v1.0.5 · v1.0.3`
-- Fixed sidebar version — was showing `v1.0.5-preview`; now `v1.0.5`
-- Fixed Export button — was still a single `Export` button; now correctly split into `JSON` and `CSV`
-- Improved CSV export — now dynamic: includes all enriched properties as extra columns
-  (`RequestId`, `ElapsedMs`, `UserId`, `UserName`, `RequestPath` etc.) based on what is
-  actually present in the visible events. Previously limited to the fixed 5 base columns.
+- Fixed: JS SyntaxError (`Unexpected end of input`) — `matchesFilter()` had mismatched braces introduced by the regex search feature; dashboard page failed to load entirely
+- Fixed: Footer version — was hardcoded `SinkSharp v1.0.4 · Dashboard v1.0.0`; now reads correct versions
+- Fixed: Sidebar version — was showing `v1.0.5-preview`; now correct
+- Fixed: Export button — was still a single `Export` button; now correctly split into `JSON` and `CSV`
+- Improved: CSV export — now dynamic: includes all enriched properties as extra columns (`RequestId`, `ElapsedMs`, `UserId`, `RequestPath` etc.) based on what is actually present in visible events
 
 ### v1.0.2
-- Fixed JS SyntaxError at dashboard:1161 — unclosed brace in `matchesFilter()` broke the
-  SignalR connection; dashboard page showed blank with console error
-- Fixed Export button label showing `Export` instead of `JSON` / `CSV`
+- Fixed: JS SyntaxError at dashboard:1161 — unclosed brace in `matchesFilter()` broke the SignalR connection; dashboard page showed blank with console error
+- Fixed: Export button label showing `Export` instead of `JSON` / `CSV`
 
 ### v1.0.1
-- Copy correlation ID to clipboard — ⧉ button inline next to correlation ID in detail panel.
-  Clicks copy the raw ID string with a 1.5s ✓ confirmation. Does not trigger row selection.
-- Shareable URL with active filters — active level, service, correlation, search, and time filters
-  are encoded into the URL hash via `history.replaceState`. Filters restore on page load before
-  hub connection. Share a pre-filtered view by copying the browser URL. Hash clears on "Clear all".
-- Regex search toggle — `.*` button next to search input. When active, the search string is compiled
-  as a `RegExp` and matched against message, service, and correlation ID. Invalid regex falls back
-  to plain text silently and shows a red border on the input.
-- Buffer capacity in stats bar — `BUFFER 124 / 500` now reads the actual configured capacity from
-  the server stats endpoint (`bufferCapacity` field in the stats JSON). Reflects the `bufferSize`
-  parameter passed to `WithDashboard(out sink, bufferSize: N)`.
-- CSV export alongside JSON — Export dropdown now offers JSON (existing) and CSV.
-  Format: `Timestamp,Level,Service,CorrelationId,Message` with proper quoting. Pure client-side.
-- Reconnect indicator with retry count — topbar shows `Reconnecting (attempt N)…` during automatic
-  SignalR reconnect, then flashes `Reconnected` for 2 seconds before returning to `Live`.
-- Core dependency updated to 1.0.5
+- **Copy correlation ID to clipboard** — ⧉ button inline next to correlation ID in detail panel; clicks copy the raw ID string with a 1.5 s ✓ confirmation; does not trigger row selection
+- **Shareable URL with active filters** — active level, service, correlation, search, and time filters are encoded into the URL hash via `history.replaceState`; filters restore on page load before hub connection; share a pre-filtered view by copying the browser URL; hash clears on "Clear all"
+- **Regex search toggle** — `.*` button next to search input; when active, the search string is compiled as a `RegExp` and matched against message, service, and correlation ID; invalid regex falls back to plain text silently and shows a red border on the input
+- **Buffer capacity in stats bar** — `BUFFER 124 / 500` now reads the actual configured capacity from the server stats endpoint; reflects the `bufferSize` parameter passed to `WithDashboard(out sink, bufferSize: N)`
+- **CSV export** — Export dropdown now offers JSON (existing) and CSV; format: `Timestamp,Level,Service,CorrelationId,Message` with proper quoting; pure client-side
+- **Reconnect indicator** — topbar shows `Reconnecting (attempt N)…` during automatic SignalR reconnect, then flashes `Reconnected` for 2 seconds before returning to `Live`
 
 ### v1.0.0 (stable)
 - First stable release — API surface unchanged from `1.0.6-preview`
-- Fixed: live logs now stream correctly in bearer JWT auth mode without requiring
-  a page refresh — `accessTokenFactory` reads the JWT live on every reconnect
-- Fixed: JS syntax error (`Unexpected token ';'`) that prevented SignalR connecting
-  in all auth modes — caused by misplaced `return` statement in `selectRow()`
+- Fixed: live logs now stream correctly in bearer JWT auth mode without requiring a page refresh — `accessTokenFactory` reads the JWT live on every reconnect
+- Fixed: JS syntax error (`Unexpected token ';'`) that prevented SignalR connecting in all auth modes — caused by misplaced `return` statement in `selectRow()`
 - All 6 auth modes validated in production
 
 ### v1.0.6-preview
@@ -246,3 +243,14 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 - Service filter sidebar
 - Time filter (5m / 30m / 1h)
 - Correlation ID click-to-filter
+
+## Links
+
+| | |
+|---|---|
+| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
+| 📦 NuGet | [nuget.org/profiles/sinksharp](https://www.nuget.org/profiles/sinksharp) |
+| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
+| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
+| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/sinksharp/blob/main/CHANGELOG.md) |

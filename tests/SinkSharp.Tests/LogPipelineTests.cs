@@ -26,7 +26,7 @@ public sealed class LogPipelineTests
             [enricher], [sink], new DefaultFormatter());
 
         var ev = new LogEvent(LogLevel.Information, "Value is {X}", [], null, null);
-        await pipeline.ProcessAsync(ev);
+        await pipeline.ProcessAsync(ev, CancellationToken.None);
 
         rendered.Should().ContainSingle(r => r.Contains("injected"),
             "enricher must run before formatter so template substitution sees the property");
@@ -47,7 +47,7 @@ public sealed class LogPipelineTests
             [new NullSink()],
             new DefaultFormatter());
 
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information, "msg", [], null, null));
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information, "msg", [], null, null), CancellationToken.None);
 
         order.Should().Equal([1, 2, 3], "enrichers run in registration order");
     }
@@ -62,7 +62,7 @@ public sealed class LogPipelineTests
         var pipeline = new LogPipeline(LogLevel.Information,
             [], sinks, new DefaultFormatter());
 
-        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information, "msg", [], null, null));
+        await pipeline.ProcessAsync(new LogEvent(LogLevel.Information, "msg", [], null, null), CancellationToken.None);
 
         counts.Should().AllSatisfy(c => c.Should().Be(1),
             "all sinks must receive every event");
@@ -73,7 +73,7 @@ public sealed class LogPipelineTests
     {
         var pipeline = new LogPipeline(LogLevel.Information, [], [], new DefaultFormatter());
         var act      = async () => await pipeline.ProcessAsync(
-            new LogEvent(LogLevel.Information, "msg", [], null, null));
+            new LogEvent(LogLevel.Information, "msg", [], null, null), CancellationToken.None);
         await act.Should().NotThrowAsync();
     }
 
@@ -90,7 +90,7 @@ public sealed class LogPipelineTests
 
         var ev = new LogEvent(LogLevel.Information,
             "Contact bob@example.com today", [], null, null);
-        await pipeline.ProcessAsync(ev);
+        await pipeline.ProcessAsync(ev, CancellationToken.None);
 
         rendered[0].Should().Contain("***@***.***");
         rendered[0].Should().NotContain("bob@example.com");
@@ -105,7 +105,7 @@ public sealed class LogPipelineTests
 
         var ev = new LogEvent(LogLevel.Information,
             "Contact bob@example.com today", [], null, null);
-        await pipeline.ProcessAsync(ev);
+        await pipeline.ProcessAsync(ev, CancellationToken.None);
 
         rendered[0].Should().Contain("bob@example.com",
             "without PII enricher, email must NOT be masked");
@@ -121,7 +121,7 @@ public sealed class LogPipelineTests
         var pipeline = new LogPipeline(LogLevel.Information,
             [], [sink, sink], new DefaultFormatter()); // two references
 
-        await pipeline.FlushAllAsync();
+        await pipeline.FlushAllAsync(CancellationToken.None);
         flushCount.Should().Be(2, "FlushAsync called on every sink");
     }
 

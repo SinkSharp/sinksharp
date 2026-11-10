@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.0.8</Version>
+    <Version>1.0.9</Version>
     <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp correlation requestid usercontext middleware</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,35 +15,42 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
-v1.0.8 — Correctness fixes (production-safe upgrade from 1.0.6/1.0.7)
-• Fixed: shared Task[] buffer in LogPipeline caused data race when 2+ sinks configured — each ProcessAsync now uses ArrayPool&lt;Task&gt; per-invocation
-• Fixed: sink exception now caught per-sink with SinkFailureCount counter — drainer stripe no longer permanently killed by a single bad sink write
-• Fixed: PooledLogEvent.ReturnToPool() now in finally block — pool leak on sink exception eliminated
-• Fixed: TotalDropped counter always returned 0 — BoundedChannel.TryWrite always returns true with DropOldest; drop detection now uses atomic per-stripe occupancy counter (race-free under 32 concurrent producers)
-• Fixed: critical drainer stripe used wrong index (_stripeCount instead of -1 sentinel) — Error/Critical events were silently not processed during drain; 3 unit tests now cover this path
-• Fixed: shutdown race between late producers and DrainAndStopAsync — replaced plain _disposed int with coordinated state machine (Accepting/Draining/Stopped)
-• Fixed: category prefix filter matched "Microsoft" against "MicrosoftExtra" — now requires exact match or dot boundary
-• Added: SinkSharpLogger.ClearCallerCaptures() for test teardown
-• 230 tests, all passing
+v1.0.9 — v1.1 feature release
+• Added: ISampler interface + PercentageSampler — probabilistic drop of Debug/Info/Trace events before enqueue; Warning/Error/Critical always pass through; ~2 ns overhead via Random.Shared
+• Added: SinkSharpBuilder.WithSampling() — three overloads: SamplingOptions dict, rate+maxLevel simple, custom ISampler
+• Added: SinkSharpBuilder.WithUserContext() and .WithUserContext(claims:[]) — no IHttpContextAccessor argument; accessor resolved from DI; fixes hardcoded sub/name/role ignoring AddSinkSharpUserContext(claims:[]) configuration
+• Fixed: SinkSharpEnricherStartupService now delegates to registered UserContextEnricher singleton via per-invocation DirectBag (thread-safe); custom claim types now honoured correctly
+• Fixed: SinkSharpBuilderTests parallel test isolation — IDisposable with constructor+Dispose resets static _runtimeLevel
+• 240 tests passing
+v1.0.8 — Correctness fixes
+• Fixed: shared Task[] buffer data race in LogPipeline (2+ sinks) — ArrayPool&lt;Task&gt; per ProcessAsync invocation
+• Fixed: sink exception permanently killed drainer stripe — per-sink try/catch, SinkFailureCount counter
+• Fixed: pool leak on sink exception — ReturnToPool() moved to outer finally
+• Fixed: TotalDropped always 0 — atomic per-stripe occupancy counter replaces unreliable TryWrite return value
+• Fixed: critical drainer IndexOutOfRangeException — stripeIdx: -1 sentinel; Error/Critical now drain correctly
+• Fixed: shutdown race — state machine (Accepting/Draining/Stopped) via Interlocked.CompareExchange
+• Fixed: category prefix filter matched "Microsoft" against "MicrosoftExtra" — dot boundary required
+• Added: SinkSharpLogger.ClearCallerCaptures() for test teardown; SinkFailureCount observable counter
+• 230 tests passing
 v1.0.7 — Bug fixes
-• Event delivery guaranteed at all producer counts — DrainAndStopAsync() now waits for all drainer tasks to finish before returning; previously returned early leaving events unprocessed
-• Lock contention eliminated from hot path — enricher list and HTTP context capture list are now lock-free on the read path; contentions reduced from 34+ to near-zero at 8+ threads
-v1.0.6 — New features
-• AddSinkSharpRequestId()   — stamps RequestId from HttpContext.TraceIdentifier on every HTTP request event
-• AddSinkSharpUserContext() — stamps UserId, UserName, UserRole (authenticated requests only)
-• AddSinkSharpRequestPath() — stamps HttpMethod + RequestPath on every HTTP request event
-• AddSinkSharpElapsedTime() — stamps ElapsedMs since request start (requires app.UseSinkSharp())
+• DrainAndStopAsync() waits for all drainer tasks — events no longer lost at shutdown
+• Lock contention eliminated from hot path — enricher/capture lists lock-free on read path
+v1.0.6 — HTTP context enrichers + runtime level control
+• AddSinkSharpRequestId() — stamps RequestId from HttpContext.TraceIdentifier
+• AddSinkSharpUserContext() — stamps UserId, UserName, UserRole (authenticated only)
+• AddSinkSharpRequestPath() — stamps HttpMethod + RequestPath
+• AddSinkSharpElapsedTime() — stamps ElapsedMs; requires app.UseSinkSharp()
 • All four require builder.Services.AddHttpContextAccessor()
-v1.0.5 — New features
+• SetGlobalLevel() / GetGlobalLevel() — change minimum level at runtime without restart
+v1.0.5 — Per-sink level, filtering, middleware
 • WriteTo(sink, minLevel) — per-sink minimum level; WithDashboard(out sink, minLevel)
 • WithMachineName() — standalone MachineName enricher
-• .Filter(predicate) — drop events before enqueue, zero allocation
-• .WithEnricher(enricher, when: predicate) — conditional enrichment
-• SetGlobalLevel() / GetGlobalLevel() — runtime level change without restart
+• Filter(predicate) — drop events before enqueue, zero allocation for dropped events
+• WithEnricher(enricher, when: predicate) — conditional enrichment
 • app.UseSinkSharp() — X-Correlation-Id middleware + ElapsedTime stopwatch
-v1.0.4 — Bug fixes: DisposeAsync idempotent, phone PII regex corrected
+v1.0.4 — Bug fixes: DisposeAsync idempotent; phone PII regex corrected for (555) 123-4567 format
 v1.0.1 — Bug fix: email PII regex corrected
-v1.0.0 — Initial release: async channel queue, MEL ILogger, PII masking, correlation ID
+v1.0.0 — Initial release: striped async channel queue (1 per CPU core), MEL ILogger/ILoggerFactory, object pool, PII masking, CorrelationId enricher
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
@@ -53,15 +60,15 @@ See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions"          Version="9.0.0" />
-    <PackageReference Include="System.Threading.Channels"                          Version="9.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions"          Version="9.0.0" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="9.0.0" />
-    <PackageReference Include="Microsoft.Extensions.ObjectPool"                    Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
+    <PackageReference Include="System.Threading.Channels" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.ObjectPool" Version="10.0.14" />
     <!-- IHealthCheck, HealthCheckResult, IHealthChecksBuilder -->
-    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks"     Version="9.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.14" />
     <!-- IHttpContextAccessor, HttpContext, IApplicationBuilder — for RequestIdEnricher, UserContextEnricher, middleware -->
-    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions"            Version="2.2.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Http.Abstractions" Version="2.3.13" />
   </ItemGroup>
 
   <ItemGroup>
