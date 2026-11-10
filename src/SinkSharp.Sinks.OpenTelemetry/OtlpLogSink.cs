@@ -1,9 +1,4 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Logging;
-using OpenTelemetry;
-using OpenTelemetry.Exporter;
-using OpenTelemetry.Logs;
-using OpenTelemetry.Resources;
 using SinkSharp.Core;
 using SinkSharp.Core.Abstractions;
 
@@ -11,183 +6,146 @@ namespace SinkSharp.Sinks.OpenTelemetry;
 
 /// <summary>
 /// SinkSharp sink that exports log events to any OpenTelemetry-compatible backend
-/// via the OTLP (OpenTelemetry Protocol) exporter.
+/// via OTLP (OpenTelemetry Protocol) — gRPC or HTTP/Protobuf.
 ///
-/// <para><b>Supported backends (via standard OTel collector routing):</b></para>
+/// <para>
+/// Unlike the standard <c>builder.Logging.AddOpenTelemetry()</c> MEL bridge,
+/// <see cref="OtlpLogSink"/> receives events directly from SinkSharp's drainer
+/// thread — after enrichers have run and PII has been masked. This guarantees:
+/// </para>
 /// <list type="bullet">
-/// <item>Datadog — configure <c>dd-api-key</c> header</item>
-/// <item>Grafana Tempo — standard gRPC or HTTP/Protobuf endpoint</item>
-/// <item>Jaeger — via OTel collector Jaeger exporter</item>
-/// <item>Azure Monitor — via Azure Monitor OTel distro</item>
-/// <item>Elasticsearch / OpenSearch — via OTel collector ES exporter</item>
-/// <item>Any self-hosted OTel collector</item>
+///   <item>PII never leaves the process — masking happens before OTLP write</item>
+///   <item>CorrelationId, UserId, RequestPath, ElapsedMs on every log record</item>
+///   <item>Zero caller-thread blocking — events processed on SinkSharp drainer</item>
+///   <item>Independent of the MEL provider chain — no registration conflicts</item>
 /// </list>
 ///
 /// <para><b>Quick start:</b></para>
 /// <code>
-/// dotnet add package SinkSharp.Sinks.OpenTelemetry
-///
 /// builder.Services.AddSinkSharp(options => options
 ///     .WithCorrelationId()
 ///     .WithEnvironment("MyApp", env)
+///     .WithPiiMasking()
+///     .WriteTo(new ColoredConsoleSink(), LogLevel.Debug)
 ///     .WriteTo(new OtlpLogSink(new OtlpLogSinkOptions
 ///     {
-///         Endpoint = new Uri("http://localhost:4317"),
-///         Protocol = OtlpExportProtocol.Grpc,
-///     })));
+///         Endpoint              = new Uri("http://localhost:4317"),
+///         Protocol              = OtlpProtocol.Grpc,
+///         ServiceName           = "MyApp",
+///         ServiceVersion        = "1.0.0",
+///         DeploymentEnvironment = env,
+///     }), LogLevel.Information));
 /// </code>
+///
+/// <para><b>Supported backends (same endpoint, zero per-backend code):</b></para>
+/// <list type="bullet">
+///   <item>Jaeger — <c>http://jaeger:4317</c> (gRPC)</item>
+///   <item>Grafana Loki — via OTel Collector → <c>http://otel-collector:4317</c></item>
+///   <item>Datadog Agent — <c>http://datadog-agent:4317</c> (gRPC)</item>
+///   <item>Datadog OTLP intake — <c>https://http-intake.logs.datadoghq.com/api/v2/logs</c> + <c>DD-API-KEY</c> header</item>
+///   <item>New Relic — <c>https://otlp.nr-data.net:4317</c> + <c>api-key</c> header</item>
+///   <item>Honeycomb — <c>https://api.honeycomb.io</c> + <c>x-honeycomb-team</c> header</item>
+///   <item>Azure Monitor — via Azure Monitor OTel Collector exporter</item>
+///   <item>Any self-hosted OTel Collector</item>
+/// </list>
 /// </summary>
 public sealed class OtlpLogSink : ISink, IAsyncDisposable
 {
-    private readonly OtlpLogSinkOptions              _options;
-    private readonly BatchLogRecordExportProcessor   _processor;
-    private readonly OtlpLogExporter                 _exporter;
-    private readonly SemaphoreSlim                   _flushLock = new(1, 1);
-
-    // LogEvent.Level → OTel SeverityNumber (per OTel log data model)
-    private static readonly int[] LevelToSeverity =
-    [
-        1,  // Trace   → TRACE (1)
-        5,  // Debug   → DEBUG (5)
-        9,  // Info    → INFO  (9)
-        13, // Warning → WARN  (13)
-        17, // Error   → ERROR (17)
-        21, // Critical→ FATAL (21)
-    ];
-
-    private static readonly string[] LevelToSeverityText =
-    [
-        "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"
-    ];
+    private readonly OtlpLogSinkOptions        _options;
+    private readonly OtlpExporter             _exporter;
+    private readonly List<OtlpLogRecord>      _buffer;
+    private readonly SemaphoreSlim            _lock;
+    private readonly CancellationTokenSource  _cts;
+    private readonly Task                     _flushLoop;
+    private          bool                     _disposed;
 
     /// <inheritdoc/>
     public string Name => "OtlpLog";
 
-    /// <summary>Creates an OTLP log sink with the given options.</summary>
+    /// <summary>
+    /// Creates an <see cref="OtlpLogSink"/> with the given <paramref name="options"/>.
+    /// </summary>
     public OtlpLogSink(OtlpLogSinkOptions options)
     {
-        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _options  = options ?? throw new ArgumentNullException(nameof(options));
+        _exporter = new OtlpExporter(options);
+        _buffer   = new List<OtlpLogRecord>(options.BatchSize);
+        _lock     = new SemaphoreSlim(1, 1);
+        _cts      = new CancellationTokenSource();
 
-        var exporterOptions = new OtlpExporterOptions
-        {
-            Endpoint = options.Endpoint,
-            Protocol = options.Protocol,
-            TimeoutMilliseconds = (int)options.ExportTimeout.TotalMilliseconds,
-        };
-
-        // Build header string "key=value,key2=value2"
-        if (options.Headers?.Count > 0)
-            exporterOptions.Headers = string.Join(",",
-                options.Headers.Select(kv => $"{kv.Key}={kv.Value}"));
-
-        _exporter = new OtlpLogExporter(exporterOptions);
-
-        _processor = new BatchLogRecordExportProcessor(
-            _exporter,
-            maxQueueSize:     options.BatchSize * 4,
-            scheduledDelayMilliseconds: (int)options.FlushInterval.TotalMilliseconds,
-            maxExportBatchSize: options.BatchSize,
-            exporterTimeoutMilliseconds: (int)options.ExportTimeout.TotalMilliseconds);
+        // Background flush loop — sends accumulated events on FlushInterval
+        _flushLoop = RunFlushLoopAsync(_cts.Token);
     }
 
     /// <inheritdoc/>
-    public ValueTask EmitAsync(LogEvent logEvent, CancellationToken ct = default)
+    /// <remarks>
+    /// The <see cref="LogEvent"/> received here is fully enriched and PII-masked —
+    /// SinkSharp's enrichment and masking pipeline runs before <see cref="EmitAsync"/>
+    /// is called. Error and Critical events flush the buffer immediately.
+    /// </remarks>
+    public async ValueTask EmitAsync(LogEvent logEvent, CancellationToken ct = default)
     {
+        var record = OtlpLogRecordBuilder.Build(logEvent);
+
+        await _lock.WaitAsync(ct);
         try
         {
-            var record = ToLogRecord(logEvent);
-            _processor.OnEnd(record);
+            _buffer.Add(record);
+            bool flushNow =
+                logEvent.Level >= LogLevel.Error ||          // immediate flush for Error/Critical
+                _buffer.Count  >= _options.BatchSize;       // batch full
+
+            if (flushNow)
+                await FlushInternalAsync(ct);
         }
-        catch (Exception ex)
-        {
-            // Do not crash the drainer — log to stderr and continue
-            Console.Error.WriteLine($"[SinkSharp.OtlpLogSink] Failed to export event: {ex.Message}");
-        }
-        return ValueTask.CompletedTask;
+        finally { _lock.Release(); }
     }
 
     /// <inheritdoc/>
     public async ValueTask FlushAsync(CancellationToken ct = default)
     {
-        await _flushLock.WaitAsync(ct).ConfigureAwait(false);
+        await _lock.WaitAsync(ct);
+        try { await FlushInternalAsync(ct); }
+        finally { _lock.Release(); }
+    }
+
+    private async Task FlushInternalAsync(CancellationToken ct)
+    {
+        if (_buffer.Count == 0) return;
+        var batch = _buffer.ToArray();
+        _buffer.Clear();
+        await _exporter.ExportAsync(batch, ct);
+    }
+
+    // Timer-based background flush — fires every FlushInterval
+    private async Task RunFlushLoopAsync(CancellationToken ct)
+    {
         try
         {
-            _processor.ForceFlush((int)_options.ExportTimeout.TotalMilliseconds);
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(_options.FlushInterval, ct);
+                await FlushAsync(ct);
+            }
         }
-        finally
-        {
-            _flushLock.Release();
-        }
+        catch (OperationCanceledException) { /* normal shutdown */ }
     }
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {
-        await FlushAsync().ConfigureAwait(false);
-        _processor.Shutdown();
-        _processor.Dispose();
-        _exporter.Dispose();
-        _flushLock.Dispose();
-    }
+        if (_disposed) return;
+        _disposed = true;
 
-    // ── LogEvent → OTel LogRecord mapping ─────────────────────────────────
-    private LogRecord ToLogRecord(LogEvent e)
-    {
-        var levelIdx      = Math.Clamp((int)e.Level, 0, LevelToSeverity.Length - 1);
-        var severityNum   = LevelToSeverity[levelIdx];
-        var severityText  = LevelToSeverityText[levelIdx];
+        // Stop the flush loop
+        _cts.Cancel();
+        try { await _flushLoop; } catch { /* already cancelled */ }
 
-        // Build attribute list from SinkSharp properties
-        var attrs = new List<KeyValuePair<string, object?>>();
+        // Drain remaining events
+        await FlushAsync(CancellationToken.None);
 
-        // Standard OTel log attributes
-        attrs.Add(new("code.namespace",        e.Category));
-        attrs.Add(new("log.record.original",   e.MessageTemplate));
-
-        // Correlation ID → trace-level attribute (use as trace.id if valid 32-char hex)
-        if (!string.IsNullOrEmpty(e.CorrelationId))
-        {
-            attrs.Add(new("correlation.id", e.CorrelationId));
-            // If it looks like a 32-char hex W3C trace ID, also map to trace.id
-            if (e.CorrelationId.Length == 32 &&
-                e.CorrelationId.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-                attrs.Add(new("trace.id", e.CorrelationId));
-        }
-
-        // Exception attributes
-        if (e.Exception is not null)
-        {
-            attrs.Add(new("exception.type",       e.Exception.GetType().FullName ?? "Exception"));
-            attrs.Add(new("exception.message",    e.Exception.Message));
-            attrs.Add(new("exception.stacktrace", e.Exception.StackTrace ?? string.Empty));
-        }
-
-        // All SinkSharp structured properties → OTel attributes
-        if (e.Properties is { Count: > 0 })
-        {
-            foreach (var (key, value) in e.Properties)
-            {
-                // Skip internal $-prefixed keys
-                if (key.StartsWith('$')) continue;
-                attrs.Add(new(key, value));
-            }
-        }
-
-        // Service resource attributes from options
-        if (!string.IsNullOrEmpty(_options.ServiceName))
-            attrs.Add(new("service.name", _options.ServiceName));
-        if (!string.IsNullOrEmpty(_options.ServiceVersion))
-            attrs.Add(new("service.version", _options.ServiceVersion));
-        if (!string.IsNullOrEmpty(_options.DeploymentEnvironment))
-            attrs.Add(new("deployment.environment", _options.DeploymentEnvironment));
-
-        return new LogRecord
-        {
-            Timestamp           = e.Timestamp,
-            SeverityNumber      = (global::OpenTelemetry.Logs.LogRecordSeverityNumber)severityNum,
-            SeverityText        = severityText,
-            Body                = e.RenderedMessage ?? e.MessageTemplate,
-            Attributes          = attrs,
-        };
+        _cts.Dispose();
+        _lock.Dispose();
+        await _exporter.DisposeAsync();
     }
 }

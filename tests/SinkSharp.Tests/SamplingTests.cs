@@ -84,7 +84,7 @@ public sealed class SamplingTests
         logger.Log(LogLevel.Warning,     "warning — must be kept");
         logger.Log(LogLevel.Error,       "error — must be kept");
         logger.Log(LogLevel.Critical,    "critical — must be kept");
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Task.Delay(200, CancellationToken.None);
 
         logs.Should().HaveCount(3, "Warning, Error, Critical must bypass sampling");
         logs.Select(l => l.Level).Should().BeEquivalentTo(
@@ -105,7 +105,7 @@ public sealed class SamplingTests
 
         for (var i = 0; i < 20; i++)
             logger.Log(LogLevel.Debug, "debug {I}", i);
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Task.Delay(300, CancellationToken.None);
 
         logs.Should().HaveCount(20, "rate=1.0 must keep everything");
         await builder.GetQueue().DisposeAsync();
@@ -129,7 +129,7 @@ public sealed class SamplingTests
             logger.Log(LogLevel.Debug, "debug {I}", i);
         for (var i = 0; i < 10; i++)
             logger.Log(LogLevel.Information, "info {I}", i);
-        await Task.Delay(300, TestContext.Current.CancellationToken);
+        await Task.Delay(300, CancellationToken.None);
 
         logs.Should().HaveCount(10, "Debug dropped, Info kept");
         logs.Should().OnlyContain(l => l.Level == LogLevel.Information);
@@ -152,7 +152,7 @@ public sealed class SamplingTests
 
         loggerA.Log(LogLevel.Debug, "from MyApp — kept");
         loggerB.Log(LogLevel.Debug, "from ThirdParty — dropped");
-        await Task.Delay(200, TestContext.Current.CancellationToken);
+        await Task.Delay(200, CancellationToken.None);
 
         logs.Should().HaveCount(1);
         logs[0].Category.Should().StartWith("MyApp");
