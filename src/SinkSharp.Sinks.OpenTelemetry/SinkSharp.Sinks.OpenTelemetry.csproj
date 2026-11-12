@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.OpenTelemetry</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,14 +20,21 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
+v1.0.2 — Wire format fix
+• Fixed binary Protobuf serialisation — rewrote OtlpProto.cs with manual varint
+  encoding, replacing CodedOutputStream API which produced incorrect wire format
+  ("wrong wireType = 0 for field SeverityText" on export to all backends)
+• Removed Google.Protobuf dependency — only OpenTelemetry.Extensions.Hosting remains
+• All backends now receive correctly encoded OTLP Protobuf log records
+See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+
 v1.0.1 — Dependency updates
-• Google.Protobuf updated from 3.30.1 to 3.36.2
 • OpenTelemetry.Extensions.Hosting updated from 1.9.0 to 1.20.1
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
 
 v1.0.0 — Initial release
 • True binary Protobuf export — gRPC (port 4317) and HTTP/Protobuf (port 4318)
-• Wire format implemented from scratch using Google.Protobuf primitives — no third-party proto package
+• Wire format implemented from scratch using manual varint encoding — no Google.Protobuf or third-party proto package
 • PII masking runs in-process before any OTLP write — CorrelationId, UserId, RequestPath, ElapsedMs on every log record
 • LogEvent → OTel LogRecord mapping per OTel Log Data Model spec: SeverityNumber, SeverityText, Body, log.record.original, code.namespace, correlation.id, trace.id, span.id, exception.type/message/stacktrace
 • Batching with configurable BatchSize (default 512) and FlushInterval (default 5s)
@@ -41,8 +48,6 @@ See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Binary Protobuf serialisation — no OTel SDK required for OtlpLogSink -->
-    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <!-- Required for AddSinkSharpTracing() — provides AddOpenTelemetry() and WithTracing() -->
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.20.0" />
   </ItemGroup>

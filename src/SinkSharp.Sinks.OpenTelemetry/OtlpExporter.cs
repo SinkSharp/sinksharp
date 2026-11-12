@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
-using Google.Protobuf;
 using SinkSharp.Sinks.OpenTelemetry.Proto;
 
 namespace SinkSharp.Sinks.OpenTelemetry;
@@ -9,8 +8,8 @@ namespace SinkSharp.Sinks.OpenTelemetry;
 /// Sends batches of OTLP log records to the configured endpoint via gRPC or HTTP/Protobuf.
 ///
 /// <para>
-/// Does NOT depend on the OpenTelemetry SDK. Uses <c>Google.Protobuf</c> for
-/// binary Protobuf serialisation and <c>System.Net.Http.HttpClient</c> for transport
+/// Does NOT depend on the OpenTelemetry SDK or Google.Protobuf.
+/// Uses manual Protobuf varint encoding and <c>System.Net.Http.HttpClient</c> for transport
 /// — the same zero-SDK-dependency approach as Serilog.Sinks.OpenTelemetry.
 /// This ensures the export path is completely independent of the MEL logging pipeline
 /// and works reliably regardless of how the host application configures its logging.
