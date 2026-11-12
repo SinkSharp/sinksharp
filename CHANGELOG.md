@@ -32,6 +32,14 @@
 
 ---
 
+## [SinkSharp.Sinks.OpenTelemetry 1.0.1] — 2026-11-10 — Dependency updates
+
+### Changed
+- `Google.Protobuf` updated from 3.30.1 to 3.36.2
+- `OpenTelemetry.Extensions.Hosting` updated from 1.9.0 to 1.20.1
+
+---
+
 ## [SinkSharp.Sinks.OpenTelemetry 1.0.0] — 2026-11-03 — Initial release
 
 ### Added

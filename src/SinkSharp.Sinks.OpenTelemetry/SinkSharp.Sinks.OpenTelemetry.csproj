@@ -6,68 +6,52 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.OpenTelemetry</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
     <Description>OpenTelemetry OTLP log export and distributed tracing for SinkSharp. Send fully-enriched, PII-masked log records via binary Protobuf over gRPC (port 4317) or HTTP (port 4318) to Jaeger, Grafana Loki, Datadog, New Relic, Honeycomb, Azure Monitor, or any OTel Collector. PII masking and enrichment run in-process — your data arrives at the backend clean, structured, and ready to query.</Description>
     <PackageTags>logging sinksharp opentelemetry otlp otel dotnet dotnet9 structured-logging loki jaeger datadog grafana pii-masking tracing</PackageTags>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/SinkSharp/sinksharp</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/SinkSharp/sinksharp</RepositoryUrl>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
-v1.0.0 — Initial release
+v1.0.1 — Dependency updates
+• Google.Protobuf updated from 3.30.1 to 3.36.2
+• OpenTelemetry.Extensions.Hosting updated from 1.9.0 to 1.20.1
+See full changelog: https://github.com/SinkSharp/CHANGELOG.md
 
-OtlpLogSink (ISink):
+v1.0.0 — Initial release
 • True binary Protobuf export — gRPC (port 4317) and HTTP/Protobuf (port 4318)
-• Wire format implemented from scratch using Google.Protobuf primitives
-  — same approach as Serilog.Sinks.OpenTelemetry, no third-party proto package
-• gRPC path: binary Protobuf framed per the gRPC spec (1-byte flag + 4-byte length)
-  with Content-Type application/grpc+proto over HTTP/2
-• HTTP path: binary Protobuf with Content-Type application/x-protobuf to /v1/logs
-• PII masking runs in-process on the SinkSharp drainer thread before any OTLP write
-  — CorrelationId, UserId, RequestPath, ElapsedMs, Environment on every log record
-• LogEvent → OTel LogRecord mapping per OTel Log Data Model spec:
-  SeverityNumber, SeverityText, Body, log.record.original, code.namespace,
-  correlation.id, trace.id, span.id, exception.type/message/stacktrace
+• Wire format implemented from scratch using Google.Protobuf primitives — no third-party proto package
+• PII masking runs in-process before any OTLP write — CorrelationId, UserId, RequestPath, ElapsedMs on every log record
+• LogEvent → OTel LogRecord mapping per OTel Log Data Model spec: SeverityNumber, SeverityText, Body, log.record.original, code.namespace, correlation.id, trace.id, span.id, exception.type/message/stacktrace
 • Batching with configurable BatchSize (default 512) and FlushInterval (default 5s)
 • Error and Critical events flush immediately — never held in the batch
-• Background timer flush — events reach backends within seconds of being emitted
 • Retry with exponential back-off (1s → 2s → 4s) on transient failures
 • Graceful drain on shutdown — DisposeAsync flushes remaining buffer before exit
-• OtlpSuppressingHandler — prevents AddHttpClientInstrumentation from creating
-  child spans for the sink's own OTLP export calls
-
-AddSinkSharpTracing():
-• Registers OpenTelemetry distributed tracing via configureTracing callback
-• Resource attributes (service.name, service.version, deployment.environment)
-  set from OtlpLogSinkOptions — one config object for both logs and traces
-• Caller adds instrumentation (AspNetCore, HttpClient, SqlClient) and OTLP exporter
-  in the callback — package stays independent of specific instrumentation libraries
-
-Supported backends (same OtlpLogSink, zero per-backend code changes):
-  Jaeger              http://jaeger:4318             HTTP/Protobuf
-  Grafana/Loki        via OTel Collector 4318        HTTP/Protobuf
-  Datadog Agent       http://datadog-agent:4317      gRPC
-  Datadog OTLP        https://http-intake.logs...    HTTP + DD-API-KEY header
-  New Relic           https://otlp.nr-data.net:4317  gRPC + api-key header
-  Honeycomb           https://api.honeycomb.io       HTTP + x-honeycomb-team header
-  Azure Monitor       via OTel Collector             gRPC or HTTP
-  Any OTel Collector  http://otelcol:4317/4318       gRPC or HTTP
-
-Dependencies:
-  Google.Protobuf                  3.30.1  — binary Protobuf serialisation
-  OpenTelemetry.Extensions.Hosting 1.9.0   — AddSinkSharpTracing() registration
+• OtlpSuppressingHandler — prevents AddHttpClientInstrumentation from creating child spans for the sink's own OTLP export calls
+• AddSinkSharpTracing() — distributed tracing registration via configureTracing callback
+• Supported backends: Jaeger, Grafana/Loki, Datadog, New Relic, Honeycomb, Azure Monitor, any OTel Collector
+See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../SinkSharp.Core/SinkSharp.Core.csproj"/>
-  </ItemGroup>
-  <ItemGroup>
     <!-- Binary Protobuf serialisation — no OTel SDK required for OtlpLogSink -->
-    <PackageReference Include="Google.Protobuf" Version="3.30.1"/>
+    <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <!-- Required for AddSinkSharpTracing() — provides AddOpenTelemetry() and WithTracing() -->
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.9.0"/>
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.20.0" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="NOTICE.txt" Pack="true" PackagePath=""/>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+    <None Include="NOTICE.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
   </ItemGroup>
 </Project>

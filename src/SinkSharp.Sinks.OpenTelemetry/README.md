@@ -139,10 +139,14 @@ See [SinkSharp.OpenTelemetrySample](../../samples/SinkSharp.OpenTelemetrySample)
 | Package | Version | Purpose |
 |---|---|---|
 | `SinkSharp.Core` | ≥1.0.9 | LogEvent, ISink, enricher pipeline |
-| `Google.Protobuf` | 3.30.1 | Binary Protobuf serialisation |
-| `OpenTelemetry.Extensions.Hosting` | 1.9.0 | `AddSinkSharpTracing()` registration |
+| `Google.Protobuf` | 3.36.2 | Binary Protobuf serialisation |
+| `OpenTelemetry.Extensions.Hosting` | 1.20.1 | `AddSinkSharpTracing()` registration |
 
 ## Release notes
+
+### v1.0.1
+- Google.Protobuf updated to 3.36.2
+- OpenTelemetry.Extensions.Hosting updated to 1.20.1
 
 ### v1.0.0
 - `OtlpLogSink` — ISink that exports to any OTLP backend via binary Protobuf

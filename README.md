@@ -312,7 +312,7 @@ var otlpOptions = new OtlpLogSinkOptions
     Endpoint              = new Uri("http://localhost:4317"),
     Protocol              = OtlpProtocol.Grpc,
     ServiceName           = "MyApp",
-    ServiceVersion        = "1.0.0",
+    ServiceVersion        = "1.0.1",
     DeploymentEnvironment = env,
 };
 
