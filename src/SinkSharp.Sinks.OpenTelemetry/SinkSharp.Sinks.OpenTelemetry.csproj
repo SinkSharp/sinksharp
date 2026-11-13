@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.OpenTelemetry</PackageId>
-    <Version>1.0.2</Version>
+    <Version>1.0.1</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,30 +20,25 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
-v1.0.2 — Wire format fix
-• Fixed binary Protobuf serialisation — rewrote OtlpProto.cs with manual varint
-  encoding, replacing CodedOutputStream API which produced incorrect wire format
-  ("wrong wireType = 0 for field SeverityText" on export to all backends)
-• Removed Google.Protobuf dependency — only OpenTelemetry.Extensions.Hosting remains
-• All backends now receive correctly encoded OTLP Protobuf log records
-See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+v1.0.1 — Wire format fix and gRPC transport improvements
 
-v1.0.1 — Dependency updates
-• OpenTelemetry.Extensions.Hosting updated from 1.9.0 to 1.20.1
-See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+• Fixed OTLP binary Protobuf field numbers to match current opentelemetry-proto spec:
+  severity_number = field 2, severity_text = field 3 (field 4 is reserved in the proto)
+  Previously used wrong field numbers which caused "wrong wireType" errors on all backends
+• Fixed gRPC transport for plain http:// endpoints (port 4317):
+  Added EnableMultipleHttp2Connections=true and HttpVersionPolicy.RequestVersionOrHigher
+  so .NET uses HTTP/2 instead of downgrading to HTTP/1.1 on non-TLS gRPC connections
+• Removed Google.Protobuf package dependency — ProtoWriter now uses manual varint
+  encoding with no external proto library required
+• Verified working: Grafana Loki 3.4.1, Jaeger 1.65.0, OTel Collector 0.164.0
 
 v1.0.0 — Initial release
-• True binary Protobuf export — gRPC (port 4317) and HTTP/Protobuf (port 4318)
-• Wire format implemented from scratch using manual varint encoding — no Google.Protobuf or third-party proto package
-• PII masking runs in-process before any OTLP write — CorrelationId, UserId, RequestPath, ElapsedMs on every log record
-• LogEvent → OTel LogRecord mapping per OTel Log Data Model spec: SeverityNumber, SeverityText, Body, log.record.original, code.namespace, correlation.id, trace.id, span.id, exception.type/message/stacktrace
-• Batching with configurable BatchSize (default 512) and FlushInterval (default 5s)
-• Error and Critical events flush immediately — never held in the batch
-• Retry with exponential back-off (1s → 2s → 4s) on transient failures
-• Graceful drain on shutdown — DisposeAsync flushes remaining buffer before exit
-• OtlpSuppressingHandler — prevents AddHttpClientInstrumentation from creating child spans for the sink's own OTLP export calls
+• OtlpLogSink — OTLP log export via binary Protobuf over gRPC (port 4317) or HTTP (port 4318)
+• PII masking in-process before OTLP export — CorrelationId, UserId, RequestPath, ElapsedMs on every record
+• OtlpProtocol enum — Grpc and HttpProtobuf
 • AddSinkSharpTracing() — distributed tracing registration via configureTracing callback
-• Supported backends: Jaeger, Grafana/Loki, Datadog, New Relic, Honeycomb, Azure Monitor, any OTel Collector
+• OtlpSuppressingHandler — prevents instrumentation from tracing the sink's own export calls
+• Supported backends: Jaeger, Grafana Loki, Datadog, New Relic, Honeycomb, Azure Monitor
 See full changelog: https://github.com/SinkSharp/CHANGELOG.md
     </PackageReleaseNotes>
   </PropertyGroup>

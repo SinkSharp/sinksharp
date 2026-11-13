@@ -21,6 +21,6 @@ This product includes implementations derived from the OpenTelemetry Protocol
 The file Proto/OtlpProto.cs implements the OTLP wire format
 (ExportLogsServiceRequest, LogRecord, AnyValue, KeyValue, Resource,
 ScopeLogs, ResourceLogs) based on the opentelemetry-proto schemas.
-The implementation has been written from scratch in C# using
-Google.Protobuf primitives; no generated code from the .proto files
-has been copied directly.
+The implementation has been written from scratch in C# using manual
+Protobuf varint encoding; no generated code from the .proto files
+has been copied directly. The Google.Protobuf library is not used.

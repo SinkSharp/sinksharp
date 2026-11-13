@@ -138,15 +138,16 @@ See [SinkSharp.OpenTelemetrySample](../../samples/SinkSharp.OpenTelemetrySample)
 
 | Package | Version | Purpose |
 |---|---|---|
-| `SinkSharp.Core` | ≥1.0.9 | LogEvent, ISink, enricher pipeline |
-| `Google.Protobuf` | 3.36.2 | Binary Protobuf serialisation |
+| `SinkSharp.Core` | ≥1.0.10 | LogEvent, ISink, enricher pipeline |
 | `OpenTelemetry.Extensions.Hosting` | 1.20.1 | `AddSinkSharpTracing()` registration |
 
 ## Release notes
 
 ### v1.0.1
-- Google.Protobuf updated to 3.36.2
-- OpenTelemetry.Extensions.Hosting updated to 1.20.1
+- Fixed binary Protobuf field numbers to match current opentelemetry-proto spec — resolves `wrong wireType` errors on all backends
+- Fixed gRPC HTTP/2 transport for plain `http://` endpoints — `EnableMultipleHttp2Connections` and `HttpVersionPolicy.RequestVersionOrHigher`
+- Removed `Google.Protobuf` direct dependency — wire format now uses manual varint encoding
+- Verified working with Grafana Loki 3.4.1, Jaeger 1.65.0, OTel Collector 0.164.0
 
 ### v1.0.0
 - `OtlpLogSink` — ISink that exports to any OTLP backend via binary Protobuf

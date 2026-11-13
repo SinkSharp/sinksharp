@@ -70,8 +70,8 @@ var otlpOptions = backend.ToLowerInvariant() switch
     // To see logs in a UI, use the Grafana profile instead.
     "jaeger" => new OtlpLogSinkOptions
     {
-        Endpoint              = new Uri("http://localhost:4318"),
-        Protocol              = OtlpProtocol.HttpProtobuf,
+        Endpoint              = new Uri("http://localhost:4317"),
+        Protocol              = OtlpProtocol.Grpc,
         ServiceName           = appName,
         ServiceVersion        = "1.0.0",
         DeploymentEnvironment = env,
@@ -79,10 +79,13 @@ var otlpOptions = backend.ToLowerInvariant() switch
         FlushInterval         = TimeSpan.FromSeconds(5),
     },
 
-    // Grafana: OTel Collector HTTP/Protobuf 4318 for OtlpLogSink logs
+    // Grafana: OtlpLogSink sends logs directly to Loki OTLP endpoint (port 3100)
+    // This bypasses the OTel Collector for the logs path, simplifying the pipeline.
+    // Loki 3.x accepts OTLP natively at /otlp/v1/logs.
+    // Traces still go via Collector → Jaeger on port 4317.
     "grafana" => new OtlpLogSinkOptions
     {
-        Endpoint              = new Uri("http://localhost:4318"),
+        Endpoint              = new Uri("http://localhost:3100/otlp"),
         Protocol              = OtlpProtocol.HttpProtobuf,
         ServiceName           = appName,
         ServiceVersion        = "1.0.0",
@@ -100,6 +103,10 @@ var otlpOptions = backend.ToLowerInvariant() switch
         ServiceName           = appName,
         ServiceVersion        = "1.0.0",
         DeploymentEnvironment = env,
+        BatchSize             = 512,
+        FlushInterval         = TimeSpan.FromSeconds(5),
+        ExportTimeout         = TimeSpan.FromSeconds(30), // higher for HTTPS cloud endpoint
+        RetryCount            = 3,
     },
 
     _ => throw new InvalidOperationException(

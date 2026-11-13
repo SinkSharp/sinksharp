@@ -52,8 +52,10 @@ internal static class OtlpSerializer
     private const int InstrumentationScope_Name   = 1;
     private const int Resource_Attributes         = 1;
     private const int LogRecord_TimeUnixNano      = 1;  // fixed64
-    private const int LogRecord_SeverityNumber    = 3;  // enum (varint)
-    private const int LogRecord_SeverityText      = 4;  // string
+    // NOTE: field 2 = observed_time_unix_nano (fixed64) — omitted, optional
+    private const int LogRecord_SeverityNumber    = 2;  // enum (varint)  ← field 2 NOT 3
+    private const int LogRecord_SeverityText      = 3;  // string         ← field 3 NOT 4
+    // NOTE: field 4 is RESERVED in current opentelemetry-proto
     private const int LogRecord_Body              = 5;  // AnyValue (embedded message)
     private const int LogRecord_Attributes        = 6;  // repeated KeyValue
     private const int KeyValue_Key                = 1;  // string
