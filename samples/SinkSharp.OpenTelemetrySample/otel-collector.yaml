@@ -1,6 +1,5 @@
-# OTel Collector — handles TRACES only
-# Logs go directly from OtlpLogSink → Loki:3100 (bypasses collector)
-# Traces go from AddSinkSharpTracing → Collector → Jaeger
+# OTel Collector — receives OTLP on 4317 (gRPC) and 4318 (HTTP)
+# Routes: traces → Jaeger, logs → Loki
 
 receivers:
   otlp:
@@ -19,9 +18,16 @@ exporters:
   debug:
     verbosity: normal
 
-  # Traces → Jaeger
+  # Traces → Jaeger via OTLP gRPC
   otlp/jaeger:
     endpoint: jaeger-full:4317
+    tls:
+      insecure: true
+
+  # Logs → Loki via OTLP HTTP endpoint
+  # otlphttp exporter appends /v1/logs → http://loki:3100/otlp/v1/logs
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
     tls:
       insecure: true
 
@@ -31,3 +37,7 @@ service:
       receivers:  [otlp]
       processors: [batch]
       exporters:  [otlp/jaeger, debug]
+    logs:
+      receivers:  [otlp]
+      processors: [batch]
+      exporters:  [otlphttp/loki, debug]

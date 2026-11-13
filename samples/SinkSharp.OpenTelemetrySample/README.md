@@ -115,15 +115,18 @@ In Grafana:
 ### How the routing works
 
 ```
-dotnet run → SinkSharp → OTLP gRPC :4317
-                                    │
-                              OTel Collector (otel-collector.yaml)
-                                    │
-                                    ▼
-                                  Loki :3100
-                                    │
-                                    ▼
-                              Grafana :3000
+dotnet run → SinkSharp → OtlpLogSink → OTLP gRPC :4317
+                                                  │
+                                         OTel Collector
+                                          (otel-collector.yaml)
+                                                  │
+                              ┌───────────────────┘
+                              │ logs               │ traces
+                              ▼                    ▼
+                           Loki :3100         Jaeger :16686
+                              │
+                              ▼
+                         Grafana :3000
 ```
 
 ---

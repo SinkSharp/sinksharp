@@ -79,14 +79,12 @@ var otlpOptions = backend.ToLowerInvariant() switch
         FlushInterval         = TimeSpan.FromSeconds(5),
     },
 
-    // Grafana: OtlpLogSink sends logs directly to Loki OTLP endpoint (port 3100)
-    // This bypasses the OTel Collector for the logs path, simplifying the pipeline.
-    // Loki 3.x accepts OTLP natively at /otlp/v1/logs.
-    // Traces still go via Collector → Jaeger on port 4317.
+    // Grafana: logs and traces both route through the OTel Collector on port 4317.
+    // Collector routes: logs → Loki, traces → Jaeger (see otel-collector.yaml).
     "grafana" => new OtlpLogSinkOptions
     {
-        Endpoint              = new Uri("http://localhost:3100/otlp"),
-        Protocol              = OtlpProtocol.HttpProtobuf,
+        Endpoint              = new Uri("http://localhost:4317"),
+        Protocol              = OtlpProtocol.Grpc,
         ServiceName           = appName,
         ServiceVersion        = "1.0.0",
         DeploymentEnvironment = env,
