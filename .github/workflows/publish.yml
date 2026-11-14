@@ -126,6 +126,8 @@ jobs:
       - name: Login to NuGet via Trusted Publishing
         uses: NuGet/login@v1
         id: nuget-login
+        with:
+          user: sinksharp
 
       - name: Push to NuGet
         run: |
