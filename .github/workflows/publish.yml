@@ -49,7 +49,7 @@ jobs:
         run: dotnet build SinkSharp.sln -c Release --no-restore
 
       - name: Test
-        run: dotnet test SinkSharp.sln -c Release --no-build --logger "console;verbosity=normal"
+        run: dotnet test SinkSharp.sln -c Release --no-build --output normal
 
   # ── Job 2: pack + push (runs only after test passes) ────────────────────────
   publish:

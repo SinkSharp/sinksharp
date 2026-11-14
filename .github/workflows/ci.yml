@@ -32,7 +32,7 @@ jobs:
       # 240 tests via xunit.v3 native Microsoft.Testing.Platform runner.
       # global.json sets "test": { "runner": "Microsoft.Testing.Platform" }.
       - name: Test
-        run: dotnet test SinkSharp.sln -c Release --no-build --logger "console;verbosity=normal"
+        run: dotnet test SinkSharp.sln -c Release --no-build --output normal
 
       # Verify every src package packs cleanly — catches missing files, bad csproj.
       # Output goes to a temp folder; not uploaded (pack-verify only, not publish).
