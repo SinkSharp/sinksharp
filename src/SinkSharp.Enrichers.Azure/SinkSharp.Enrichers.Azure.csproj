@@ -15,12 +15,12 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
-v1.0.0 — Compatible with SinkSharp.Core 1.0.7
+v1.0.0 — Compatible with SinkSharp.Core ≥1.0.10
 • Reads Azure environment variables once at startup — zero runtime cost per event
 • App Service / Functions: AzureSiteName, AzureSlot, AzureRegion, AzureResourceGroup
 • AKS / Container Apps: K8sPodName, K8sNamespace
 • Missing variables silently omitted — safe to use locally
-See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

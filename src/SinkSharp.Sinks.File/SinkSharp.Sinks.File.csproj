@@ -24,7 +24,7 @@ v1.0.0 — Initial release
 • Rolling daily JSONL output — logs/appname-yyyy-MM-dd.jsonl
 • Immediate flush for Error / Critical events
 • CLEF-compatible structured output
-See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

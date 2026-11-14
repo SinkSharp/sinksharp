@@ -22,7 +22,7 @@ v1.0.1 — Added showFullCategory and showSourceContext parameters; compatible w
 v1.0.0 — Initial release
 • ANSI colour output (Debug=grey, Info=default, Warning=yellow, Error=red, Critical=dark red)
 • Writes on background drainer thread — zero caller-thread blocking
-See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

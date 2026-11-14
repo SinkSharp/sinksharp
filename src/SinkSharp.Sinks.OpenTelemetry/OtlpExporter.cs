@@ -1,6 +1,6 @@
 using System.Diagnostics;
+using System.Net.Http;
 using System.Net.Http.Headers;
-using Google.Protobuf;
 using SinkSharp.Sinks.OpenTelemetry.Proto;
 
 namespace SinkSharp.Sinks.OpenTelemetry;
@@ -9,8 +9,8 @@ namespace SinkSharp.Sinks.OpenTelemetry;
 /// Sends batches of OTLP log records to the configured endpoint via gRPC or HTTP/Protobuf.
 ///
 /// <para>
-/// Does NOT depend on the OpenTelemetry SDK. Uses <c>Google.Protobuf</c> for
-/// binary Protobuf serialisation and <c>System.Net.Http.HttpClient</c> for transport
+/// Does NOT depend on the OpenTelemetry SDK or Google.Protobuf.
+/// Uses manual Protobuf varint encoding and <c>System.Net.Http.HttpClient</c> for transport
 /// — the same zero-SDK-dependency approach as Serilog.Sinks.OpenTelemetry.
 /// This ensures the export path is completely independent of the MEL logging pipeline
 /// and works reliably regardless of how the host application configures its logging.
@@ -100,8 +100,11 @@ internal sealed class OtlpExporter : IAsyncDisposable
             new Uri(_options.Endpoint,
                 "/opentelemetry.proto.collector.logs.v1.LogsService/Export"))
         {
-            Version = new Version(2, 0),
-            Content = content,
+            Version       = new Version(2, 0),
+            // RequestVersionOrHigher ensures HTTP/2 is used even for plain http:// endpoints.
+            // Without this, .NET may negotiate HTTP/1.1 and gRPC will fail.
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
+            Content       = content,
         };
         httpRequest.Headers.Add("te", "trailers");
 
@@ -233,8 +236,12 @@ internal sealed class OtlpExporter : IAsyncDisposable
     {
         var inner = new SocketsHttpHandler
         {
-            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-            ConnectTimeout           = TimeSpan.FromSeconds(10),
+            PooledConnectionLifetime      = TimeSpan.FromMinutes(5),
+            ConnectTimeout                = TimeSpan.FromSeconds(10),
+            // Required for gRPC over plain HTTP (non-TLS).
+            // Without this, .NET downgrades to HTTP/1.1 for http:// URLs
+            // and the gRPC server rejects the request with a connection error.
+            EnableMultipleHttp2Connections = true,
         };
         // OtlpSuppressingHandler prevents AddHttpClientInstrumentation from
         // creating child spans for the sink's own export calls in Jaeger.

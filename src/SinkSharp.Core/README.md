@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.9
+dotnet add package SinkSharp.Core --version 1.0.10
 ```
 
 ---
@@ -79,7 +79,7 @@ using var _ = CorrelationContext.Use(Guid.NewGuid().ToString("N")[..12]);
 ### User context with custom JWT claims
 
 ```csharp
-// Builder fluent API (v1.0.9+) — no accessor argument needed
+// Builder fluent API (v1.0.10+) — no accessor argument needed
 builder.Services.AddSinkSharp(options => options
     .WithUserContext()                                             // default: sub/name/role
     .WithUserContext(claims: ["userId", "personaId", "solutionName"])); // custom claim types
@@ -91,7 +91,7 @@ builder.Services.AddSinkSharpUserContext(claims: ["userId", "personaId", "soluti
 
 ---
 
-## Sampling (v1.0.9)
+## Sampling (v1.0.10)
 
 Drop Debug / Info events probabilistically before enqueue to reduce noise at high request volumes.
 Warning / Error / Critical are **never sampled** — always pass through.
@@ -145,7 +145,7 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 
 ## Release notes
 
-### v1.0.9 — Core / v1.0.5 — Dashboard
+### v1.0.10 — Core / v1.0.5 — Dashboard
 - **Pluggable sampling** — `ISampler` + `PercentageSampler`; `.WithSampling()` three overloads (dict, rate+maxLevel, custom)
 - **`WithUserContext()` fluent overloads** — no accessor argument needed; custom JWT claim types; fixes hardcoded `sub`/`name`/`role` ignoring `AddSinkSharpUserContext(claims:[...])`
 - **Dashboard: property filter panel** — `Props` button; filter by structured key/value (Dashboard 1.0.5)
@@ -187,3 +187,15 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 
 ### v1.0.0
 - Initial release: striped async channel queue (1 channel per CPU core, max 16), MEL `ILogger<T>` + `ILoggerFactory` compatible, object pool, MessageTemplate cache, PII masking, CorrelationId enricher
+
+
+## Links
+
+| | |
+|---|---|
+| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
+| 📦 NuGet | [nuget.org/profiles/sinksharp](https://www.nuget.org/profiles/sinksharp) |
+| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
+| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
+| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |

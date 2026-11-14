@@ -29,7 +29,7 @@ v1.0.3 — Bug fixes: JS syntax error fixed; version labels corrected; CSV inclu
 v1.0.2 — Bug fix: JS syntax error; Export split into JSON and CSV
 v1.0.1 — New features: Copy correlation ID, shareable URL, regex search, buffer capacity, CSV export, reconnect indicator
 v1.0.0 — Stable release: real-time SignalR streaming, 500-event buffer, level/service/search filters, 6 auth modes, Redis backplane
-See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
     </PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

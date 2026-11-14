@@ -1,0 +1,49 @@
+name: CI — Build · Test · Verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  ci:
+    name: Build, test and verify packages
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      # NuGet.Config at repo root registers the local nupkgs/ folder so
+      # SinkSharp.Sinks.OpenTelemetry (which may reference another local package)
+      # resolves correctly without hitting nuget.org for SinkSharp.* packages.
+      - name: Restore
+        run: dotnet restore SinkSharp.sln
+
+      - name: Build
+        run: dotnet build SinkSharp.sln -c Release --no-restore
+
+      # 240 tests via xunit.v3 native Microsoft.Testing.Platform runner.
+      # global.json sets "test": { "runner": "Microsoft.Testing.Platform" }.
+      - name: Test
+        run: dotnet test SinkSharp.sln -c Release --no-build --output normal
+
+      # Verify every src package packs cleanly — catches missing files, bad csproj.
+      # Output goes to a temp folder; not uploaded (pack-verify only, not publish).
+      - name: Verify packages pack cleanly
+        run: |
+          dotnet pack src/SinkSharp.Core                     -c Release -o ./ci-nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Console            -c Release -o ./ci-nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.File               -c Release -o ./ci-nupkg --no-build
+          dotnet pack src/SinkSharp.Enrichers.Azure          -c Release -o ./ci-nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Dashboard          -c Release -o ./ci-nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.OpenTelemetry      -c Release -o ./ci-nupkg --no-build
+
+      - name: List produced packages
+        run: ls -lh ./ci-nupkg/*.nupkg
