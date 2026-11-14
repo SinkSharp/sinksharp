@@ -56,6 +56,7 @@ jobs:
     name: Pack and publish
     runs-on: ubuntu-latest
     needs: test
+    environment: nuget     # Required for OIDC token exchange with NuGet Trusted Publishing
     permissions:
       contents: write      # create GitHub Release
       id-token: write      # NuGet Trusted Publishing (OIDC — no API key stored)
@@ -121,13 +122,14 @@ jobs:
           retention-days: 30
 
       # Push to NuGet using Trusted Publishing (OIDC — no API key required).
-      # Requires the GitHub repo to be registered as a trusted publisher on nuget.org.
+      # The environment: nuget declaration above activates the OIDC token exchange.
       # --skip-duplicate: safe to re-run if the push partially succeeded.
       - name: Push to NuGet
         run: |
           dotnet nuget push ./publish-nupkg/*.nupkg \
             --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+            --skip-duplicate \
+            --api-key oidc
 
       # Create a GitHub Release with the tag as title.
       # The release body is a standard set of links — update CHANGELOG separately.
