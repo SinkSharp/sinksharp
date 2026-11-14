@@ -122,24 +122,16 @@ jobs:
           retention-days: 30
 
       # Push to NuGet via Trusted Publishing (OIDC — no API key stored anywhere).
-      # Step 1: exchange the GitHub OIDC token for a short-lived NuGet key.
-      # Step 2: use that key with dotnet nuget push.
-      - name: Get NuGet API key via OIDC
-        id: oidc
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const token = await core.getIDToken('nuget:publish');
-            core.setSecret(token);
-            core.setOutput('nuget-token', token);
+      # NuGet/login@v1 exchanges the GitHub OIDC token for a short-lived NuGet key.
+      - name: Login to NuGet via Trusted Publishing
+        uses: NuGet/login@v1
+        id: nuget-login
 
       - name: Push to NuGet
-        env:
-          NUGET_TOKEN: ${{ steps.oidc.outputs.nuget-token }}
         run: |
           dotnet nuget push ./publish-nupkg/*.nupkg \
             --source https://api.nuget.org/v3/index.json \
-            --api-key "$NUGET_TOKEN" \
+            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
             --skip-duplicate
 
       # Create a GitHub Release with the tag as title.
