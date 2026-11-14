@@ -162,9 +162,10 @@ See [SinkSharp.OpenTelemetrySample](../../samples/SinkSharp.OpenTelemetrySample)
 
 | | |
 |---|---|
-| Website | https://sinksharp.com |
-| NuGet | https://www.nuget.org/packages/SinkSharp.Sinks.OpenTelemetry |
-| Sample | samples/SinkSharp.OpenTelemetrySample |
-| Support | support@sinksharp.com |
-| Licence | Apache 2.0 |
-| Changelog | [CHANGELOG.md](../../CHANGELOG.md) |
+| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
+| 📦 NuGet | [nuget.org/profiles/sinksharp](https://www.nuget.org/profiles/sinksharp) |
+| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
+| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
+| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |
+

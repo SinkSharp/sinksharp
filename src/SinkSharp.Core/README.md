@@ -187,3 +187,15 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 
 ### v1.0.0
 - Initial release: striped async channel queue (1 channel per CPU core, max 16), MEL `ILogger<T>` + `ILoggerFactory` compatible, object pool, MessageTemplate cache, PII masking, CorrelationId enricher
+
+
+## Links
+
+| | |
+|---|---|
+| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
+| 📦 NuGet | [nuget.org/profiles/sinksharp](https://www.nuget.org/profiles/sinksharp) |
+| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
+| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
+| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |

@@ -39,7 +39,7 @@ v1.0.0 — Initial release
 • AddSinkSharpTracing() — distributed tracing registration via configureTracing callback
 • OtlpSuppressingHandler — prevents instrumentation from tracing the sink's own export calls
 • Supported backends: Jaeger, Grafana Loki, Datadog, New Relic, Honeycomb, Azure Monitor
-See full changelog: https://github.com/SinkSharp/CHANGELOG.md
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
     </PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup>

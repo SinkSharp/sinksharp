@@ -93,4 +93,4 @@ Fields used:
 | 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
 | 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
 | 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
-| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/sinksharp/blob/main/CHANGELOG.md) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |
