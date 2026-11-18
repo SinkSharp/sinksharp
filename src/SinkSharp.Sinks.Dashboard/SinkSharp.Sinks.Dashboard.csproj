@@ -19,9 +19,12 @@ v1.1.0 — History store, Load older, resilient live stream
 • Added: IDashboardHistoryStore — pluggable history. The in-memory buffer is the default, so existing setups work as they are. The optional SinkSharp.Sinks.Dashboard.Redis package keeps history in Redis Streams, shared across pods and preserved across restarts
 • Added: "Load older" — pages older events in from the history store, with the active level / search / correlation filters applied on the server
 • Added: GET {dashboard}/history endpoint, protected the same way as the hub and stats
+• Added: GET {dashboard}/health and AddSinkSharpDashboardHealthCheck() — reachability check for the configured history store, for monitoring independent of whether a dashboard is open
+• Added: DashboardOptions.ConfigureCatchUpPolling(intervalMs, count) — tunes how the dashboard catches up on new events while degraded
+• Added: IDashboardHistoryStore.TotalWritten/TotalDropped (nullable) — /stats and /health report real write/drop totals for stores that track them
 • Security: UseToken() now validates the SignalR live-stream connection as well as the stats and history endpoints. Recommended upgrade for everyone using UseToken()
 • Improved: non-blocking live stream — events reach browsers without holding the logging pipeline, whatever the state of the Redis backplane
-• Improved: always-available dashboard — while a backplane or history store is temporarily out of reach it shows the pod's own recent events, then reconnects by itself with a gentle back-off and catches up
+• Improved: always-available dashboard — while a backplane or history store is temporarily out of reach it shows the pod's own recent events, says so plainly in the footer, and reconnects by itself with a gentle back-off. New events keep appearing on their own too — no manual refresh needed
 • Improved: clean reconnects — replayed events are de-duplicated and the list stays in time order
 • Improved: events are listed in timestamp order; event IDs are unique across pods and restarts
 • Improved: focused view — below Warning the dashboard leaves out its own traffic (its endpoints, SignalR / WebSocket / Kestrel connection logs); o.ShowDashboardRequests() includes it

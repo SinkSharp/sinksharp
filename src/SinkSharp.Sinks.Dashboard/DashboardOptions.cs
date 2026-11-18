@@ -149,4 +149,32 @@ public sealed class DashboardOptions
         IncludeOwnRequests = true;
         return this;
     }
+
+    internal int CatchUpIntervalMs { get; private set; } = 4000;
+    internal int CatchUpCount      { get; private set; } = 200;
+
+    /// <summary>
+    /// Tunes how an open dashboard catches up on new events when it cannot receive them
+    /// live. A Redis-backed SignalR group send fails the same way whether the viewer is
+    /// on the same pod as the new event or a different one — "live" and "reachable" are
+    /// really the same condition here — so while degraded, the dashboard polls
+    /// <c>GET {dashboard}/history</c> instead of waiting for a manual refresh.
+    /// Defaults: every 4 seconds, up to 200 events per poll. You are unlikely to need this —
+    /// it only matters while the backplane or history store is down, which is already rare
+    /// and self-healing.
+    /// </summary>
+    /// <param name="intervalMs">Milliseconds between polls while degraded. Minimum 1000.</param>
+    /// <param name="count">Events requested per poll. 1–1000.</param>
+    public DashboardOptions ConfigureCatchUpPolling(int intervalMs = 4000, int count = 200)
+    {
+        if (intervalMs < 1000)
+            throw new ArgumentOutOfRangeException(nameof(intervalMs),
+                "Must be at least 1000 ms — anything more frequent adds load for no real benefit.");
+        if (count is < 1 or > 1000)
+            throw new ArgumentOutOfRangeException(nameof(count), "Must be between 1 and 1000.");
+
+        CatchUpIntervalMs = intervalMs;
+        CatchUpCount      = count;
+        return this;
+    }
 }

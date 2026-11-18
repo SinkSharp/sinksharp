@@ -714,7 +714,10 @@ let histNote       = '';
 let liveAvailable    = true;
 let historyAvailable = true;
 let _catchUpTimer    = 0;
-const CATCHUP_INTERVAL_MS = 4000;
+// Injected at serve time from DashboardOptions.ConfigureCatchUpPolling() / DashboardServer —
+// Number(...) falls back to the same defaults if the placeholder was ever left unreplaced.
+const CATCHUP_INTERVAL_MS = Number('__CATCHUP_INTERVAL_MS__') || 4000;
+const CATCHUP_COUNT       = Number('__CATCHUP_COUNT__') || 200;
 
 // While either signal is down, new events cannot reach this page over SignalR at all
 // (a Redis-backed SignalR group send fails the same whether the viewer is on the same
@@ -732,11 +735,17 @@ function syncCatchUpPolling() {
 // Pulls the newest page straight from the history store over plain HTTP (no SignalR
 // involved) and merges in whatever is not already on screen. Runs only while degraded —
 // this is what makes new events show up automatically instead of needing a manual refresh.
+// Carries the active level/search/correlation filters, same as "Load older" — otherwise
+// every tick would pull the unfiltered top of the store even while viewing a narrow filter.
 async function catchUpNewEvents() {
     if (histLoading) return;
     try {
-        const r = await fetch(historyUrl + '?' + new URLSearchParams({ count: String(HIST_PAGE) }),
-            { headers: authHeaders() });
+        const p = new URLSearchParams({ count: String(CATCHUP_COUNT) });
+        if (activeLevel) p.set('level', activeLevel);
+        if (corrFilter)  p.set('corr', corrFilter);
+        if (searchTerm && !regexMode) p.set('q', searchTerm);
+
+        const r = await fetch(historyUrl + '?' + p.toString(), { headers: authHeaders() });
         if (!r.ok) return;
         const d = await r.json();
         let gotNew = false;

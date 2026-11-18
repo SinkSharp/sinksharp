@@ -91,6 +91,7 @@ To keep more history in the same space, give the dashboard sink its own minimum 
 - **Burst handling.** A bounded queue (`QueueCapacity`) absorbs bursts with a fixed memory footprint; under sustained overload the most recent events take priority.
 - **Server-side filtering.** Level, text and correlation filters are applied on the server while paging back through the stream, 5,000 events per request; **Load older** continues from where the last page ended.
 - **Time order.** The dashboard lists events by timestamp, so events from several pods read as one timeline.
+- **Health and counters.** `PingAsync()` is a real Redis round-trip backing the dashboard's `GET {dashboard}/health` endpoint and `AddSinkSharpDashboardHealthCheck()`; `TotalWritten`/`TotalDropped` are exposed on `/stats` and `/health` too (`historyTotalWritten`/`historyTotalDropped`) — see the monitoring section of the `SinkSharp.Sinks.Dashboard` README. This only checks the Streams connection — if you also pass `configureSignalR`, that backplane is a separate connection owned by ASP.NET Core SignalR and isn't part of this check.
 
 ## Requirements
 

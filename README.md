@@ -99,7 +99,8 @@ Mounts on your existing ASP.NET Core app at the same host and port. No extra pro
 - 📜 **v1.1.0** — Load older: page back through history, with level, search and correlation filters applied on the server
 - 🗄️ **v1.1.0** — Optional Redis Streams history: shared across pods and preserved across restarts ([SinkSharp.Sinks.Dashboard.Redis](src/SinkSharp.Sinks.Dashboard.Redis))
 - 🧭 **v1.1.0** — Focused, chronological view: events listed in time order, with the dashboard's own traffic kept out of the way
-- 🔄 **v1.1.0** — Self-healing connection: automatic recovery with a gentle back-off, and the pod's recent events always on hand
+- 🔄 **v1.1.0** — Self-healing connection: automatic recovery with a gentle back-off, new events keep appearing on their own while degraded, and the pod's recent events always on hand
+- 🩺 **v1.1.0** — `GET {dashboard}/health` and `AddSinkSharpDashboardHealthCheck()`: a reachability check for the history store, independent of whether a dashboard tab is open
 - 🔍 Filter by level, service, correlation ID, time range (All / 5m / 30m / 1h)
 - 🔎 Full-text search (plain text or regex toggle)
 - 🔖 **v1.0.5** — Pin / bookmark individual events to a sticky `Pinned` section above the log list

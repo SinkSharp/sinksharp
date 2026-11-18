@@ -31,6 +31,33 @@ public interface IDashboardHistoryStore
 
     /// <summary>Waits for queued events to reach the store. Called at shutdown.</summary>
     ValueTask FlushAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Checks whether the store can currently be reached — independent of whether a
+    /// dashboard happens to be open. Backs the <c>GET {dashboard}/health</c> endpoint and
+    /// <see cref="SinkSharpDashboardHealthCheck"/> (ASP.NET Core health checks), so ops
+    /// tooling can monitor the history store without a browser connected to notice.
+    /// Must never throw and should apply its own short timeout internally — a caller's
+    /// cancellation token is honoured but not relied on for that. The in-memory default
+    /// is always reachable (there is nothing external to reach); <c>RedisStreamHistoryStore</c>
+    /// overrides this with a real round-trip.
+    /// </summary>
+    Task<bool> PingAsync(CancellationToken ct = default) => Task.FromResult(true);
+
+    /// <summary>
+    /// Events this store has written since the process started, or <c>null</c> if the
+    /// store doesn't track this (the in-memory default never drops on write, so it has
+    /// nothing to report). <c>RedisStreamHistoryStore</c> overrides this with a real counter.
+    /// </summary>
+    long? TotalWritten => null;
+
+    /// <summary>
+    /// Events this store has dropped — queue overflow or repeated write failure — since
+    /// the process started, or <c>null</c> if the store doesn't track this. Surfaced on
+    /// <c>/stats</c> and <c>/health</c> so a sustained Redis outage shows up as a rising
+    /// number, not just a boolean.
+    /// </summary>
+    long? TotalDropped => null;
 }
 
 /// <summary>One page request against an <see cref="IDashboardHistoryStore"/>.</summary>

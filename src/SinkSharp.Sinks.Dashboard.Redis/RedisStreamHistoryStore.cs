@@ -94,6 +94,38 @@ public sealed class RedisStreamHistoryStore : IDashboardHistoryStore, IAsyncDisp
     /// <summary>Events this process dropped from history (queue overflow or repeated write failure).</summary>
     public long TotalDropped => Interlocked.Read(ref _dropped);
 
+    // Explicit interface implementations: the public long properties above are unchanged
+    // (anyone already reading RedisStreamHistoryStore.TotalWritten/TotalDropped directly is
+    // unaffected); these wrap them as the nullable IDashboardHistoryStore contract so /stats
+    // and /health can report real numbers through the interface, not just the always-true ping.
+    long? IDashboardHistoryStore.TotalWritten => TotalWritten;
+    long? IDashboardHistoryStore.TotalDropped => TotalDropped;
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Issues a real Redis <c>PING</c> with its own short timeout, independent of whatever
+    /// the caller passes — a health check must never hang out to the library's 5 s command
+    /// timeout. Connecting for the first time counts as part of the check: if nothing has
+    /// talked to Redis yet, this is also what establishes that first connection. Never
+    /// throws; any failure (not yet connected, connection down, timeout) returns <c>false</c>.
+    /// </remarks>
+    public async Task<bool> PingAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(2));
+
+            var mux = await _connection.Value.WaitAsync(timeout.Token).ConfigureAwait(false);
+            await mux.GetDatabase().PingAsync().WaitAsync(timeout.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     // ── write path ────────────────────────────────────────────────────────────
 
     /// <inheritdoc/>

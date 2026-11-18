@@ -20,6 +20,8 @@ v1.0.0 — Initial release
 • AddSinkSharpDashboardRedisStreams() — history only; AddSinkSharpDashboardRedis(sink, signalR, streams) — backplane + history in one call
 • Non-blocking writes: events are queued and written in pipelined batches on a background task
 • Retention by age (RetentionDays, Redis 6.2+/Valkey) and by count (MaxLength, any Redis 5+)
+• PingAsync() — a real Redis round-trip with its own short timeout, backing the dashboard's /health endpoint and AddSinkSharpDashboardHealthCheck()
+• TotalWritten/TotalDropped now also implement IDashboardHistoryStore's counters, so /stats and /health show them directly
 • Resilient to Redis interruptions: logging and the live stream continue, the dashboard serves each pod's recent events, and shared history resumes automatically
 • Requires SinkSharp.Sinks.Dashboard 1.1.0 or later
 See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md

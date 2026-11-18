@@ -102,6 +102,40 @@ The dashboard is for your application's events. Below Warning it leaves out its 
 app.UseSinkSharpDashboard("/sinksharp/dashboard", o => o.ShowDashboardRequests());
 ```
 
+### Monitoring and catch-up tuning
+
+Both are optional — the defaults (4 s / 200 events, and nothing wired into health checks) suit most apps.
+
+**Health check**, independent of whether a dashboard tab is open — useful for a Kubernetes liveness/readiness probe or your own monitoring:
+
+```csharp
+builder.Services.AddSinkSharpDashboard(dashSink);   // or AddSinkSharpDashboardRedis(...)
+builder.Services.AddHealthChecks()
+    .AddSinkSharpDashboardHealthCheck();
+// ...
+app.MapHealthChecks("/health");
+```
+
+Reports `Healthy` for the in-memory default (nothing external to reach), or `Healthy`/`Degraded` for a persistent store such as Redis Streams, based on a real round-trip. For the same check without the ASP.NET Core health checks package at all, `GET {dashboard}/health` (or the standalone server's `GET /health`) returns the same thing as JSON, plus `historyTotalWritten`/`historyTotalDropped` — a running count of events the store has written and dropped since the process started (`null` for the in-memory default, which doesn't track it). The same two counts are also on `/stats`. A `historyReachable: true` with `historyTotalDropped` climbing means Redis answers the ping but is losing history anyway — worth watching on its own, not just the boolean.
+
+> Scope: this checks the history store (Redis Streams) only. If you also pass `configureSignalR` to `AddSinkSharpDashboardRedis`, that backplane is a separate Redis connection owned by ASP.NET Core SignalR itself — there's no public hook to ping it directly, so it isn't part of this check.
+
+**Catch-up polling** — how often, and how much, an open dashboard pulls over plain HTTP while it cannot receive events live (the backplane or history store is temporarily unreachable):
+
+```csharp
+// Web API / Minimal API
+app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
+    opts.ConfigureCatchUpPolling(intervalMs: 3000, count: 100));
+
+// Worker Service / Console App
+var dashboard = new DashboardServer(dashSink, port: 5341, queue: builder.GetQueue())
+{
+    CatchUpIntervalMs = 3000,
+    CatchUpCount      = 100,
+};
+await dashboard.StartAsync();
+```
+
 ---
 
 ## Authentication
@@ -220,7 +254,9 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 | **Chronological list** — events ordered by timestamp across pods | **v1.1.0** |
 | **Focused view** — the dashboard's own traffic kept out of the list; `ShowDashboardRequests()` to include it | **v1.1.0** |
 | **Self-healing connection** — automatic recovery with back-off; the pod's recent events always available | **v1.1.0** |
+| **Auto-catch-up while degraded** — new events still appear without a manual refresh when the backplane or history store is temporarily unreachable | **v1.1.0** |
 | **Token mode covers the live stream, stats and history** | **v1.1.0** |
+| **Health endpoint** — `GET {dashboard}/health`, plus `AddSinkSharpDashboardHealthCheck()` for ASP.NET Core health checks | **v1.1.0** |
 
 ---
 
@@ -247,7 +283,16 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 - **Focused view** — below Warning, the dashboard leaves out its own traffic (requests to its endpoints, and SignalR, WebSocket and Kestrel connection logs). Other sinks receive everything. `o.ShowDashboardRequests()` includes it.
 - **Event IDs unique across pods and restarts** (`<instance>-<sequence>`), so selection and pins are exact in multi-pod dashboards.
 - **Startup line** prints the bound address, e.g. `[SinkSharp Dashboard] -> http://localhost:5001/sinksharp/dashboard`.
-- Stats include `historyStore` and `historyPersistent`; the footer shows the active history store.
+- Stats include `historyStore` and `historyPersistent`; the footer shows the active history store, and flags it as unreachable rather than silently repeating the last name it was told.
+- **Auto-catch-up** — while the live stream or history store is unreachable, an open dashboard polls `GET {dashboard}/history` on its own (every 4 s by default, up to 200 events per poll) so new events keep appearing without a manual refresh. Tune it with `opts.ConfigureCatchUpPolling(intervalMs, count)` if you ever need to.
+- **`GET {dashboard}/health`** — a lightweight check of whether the configured history store is reachable right now, independent of any open dashboard. For wiring the same check into ASP.NET Core's own health checks:
+  ```csharp
+  builder.Services.AddHealthChecks()
+      .AddSinkSharpDashboardHealthCheck();
+  // ...
+  app.MapHealthChecks("/health");
+  ```
+- `/stats` and `/health` also report `historyTotalWritten`/`historyTotalDropped` — running counters from the history store (`null` for the in-memory default, real numbers for Redis Streams), so a sustained outage shows up as a climbing drop count, not just a boolean.
 
 ### v1.0.5
 - **Property filter panel** — `Props` toolbar button opens a panel to filter by any structured property key/value. Dynamic key dropdown built from events in the current buffer. Multiple filters AND-ed with existing level/text/time filters. Filter badges with individual remove.
