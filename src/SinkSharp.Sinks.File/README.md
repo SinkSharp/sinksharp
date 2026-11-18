@@ -54,7 +54,7 @@ Fields used:
 ## Features
 
 - Rolls at midnight UTC — one clean file per day, named `AppName-yyyy-MM-dd.jsonl`
-- Every write flushed immediately to disk — no data loss on crash (fixed in v1.0.1)
+- Every write flushed immediately to disk for durability
 - Error / Critical events also flush on a separate fast path
 - Pre-sized property dictionary — zero resize per event
 - Cached `JsonSerializerOptions` — zero allocation overhead per serialisation
@@ -75,7 +75,7 @@ Fields used:
 - Gains per-sink minimum level support via `WriteTo(new RollingFileSink("logs", "MyApp"), minLevel: LogLevel.Warning)`
 
 ### v1.0.1
-- Fixed: log events now appear on disk immediately — every write is flushed; no more waiting for Error/Critical or app stop
+- Every write is flushed, so log events appear on disk immediately
 
 ### v1.0.0
 - Rolling daily JSONL output — one file per day named `AppName-yyyy-MM-dd.jsonl`

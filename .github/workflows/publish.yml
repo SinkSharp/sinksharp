@@ -11,6 +11,9 @@ name: Publish to NuGet
 #   git tag dashboard/v1.0.6 && git push origin dashboard/v1.0.6
 #     → publishes SinkSharp.Sinks.Dashboard only
 #
+#   git tag dashboard-redis/v1.0.0 && git push origin dashboard-redis/v1.0.0
+#     → publishes SinkSharp.Sinks.Dashboard.Redis only (publish the Dashboard version it needs first)
+#
 #   git tag console/v1.0.2 && git push origin console/v1.0.2
 #   git tag file/v1.0.3    && git push origin file/v1.0.3
 #   git tag azure/v1.0.1   && git push origin azure/v1.0.1
@@ -24,6 +27,7 @@ on:
       - 'core/v*'
       - 'otel/v*'
       - 'dashboard/v*'
+      - 'dashboard-redis/v*'
       - 'console/v*'
       - 'file/v*'
       - 'azure/v*'
@@ -90,6 +94,7 @@ jobs:
             core)      SRC="src/SinkSharp.Core"                    ; NAME="SinkSharp.Core"                    ;;
             otel)      SRC="src/SinkSharp.Sinks.OpenTelemetry"     ; NAME="SinkSharp.Sinks.OpenTelemetry"     ;;
             dashboard) SRC="src/SinkSharp.Sinks.Dashboard"         ; NAME="SinkSharp.Sinks.Dashboard"         ;;
+            dashboard-redis) SRC="src/SinkSharp.Sinks.Dashboard.Redis" ; NAME="SinkSharp.Sinks.Dashboard.Redis" ;;
             console)   SRC="src/SinkSharp.Sinks.Console"           ; NAME="SinkSharp.Sinks.Console"           ;;
             file)      SRC="src/SinkSharp.Sinks.File"              ; NAME="SinkSharp.Sinks.File"              ;;
             azure)     SRC="src/SinkSharp.Enrichers.Azure"         ; NAME="SinkSharp.Enrichers.Azure"         ;;

@@ -131,4 +131,22 @@ public sealed class DashboardOptions
         EndpointConfig = configure;
         return this;
     }
+
+    internal bool IncludeOwnRequests { get; private set; }
+
+    /// <summary>
+    /// Show the dashboard's own traffic and the web server's connection plumbing in the dashboard.
+    ///
+    /// By default (1.1.0+) the dashboard leaves out, below Warning:
+    /// request logs for its own endpoints (the page polls <c>/stats</c> every two seconds),
+    /// and logs from SignalR, its connection layer, WebSockets and Kestrel connections —
+    /// the transport that carries the dashboard itself.
+    /// Warnings and errors are always shown, and other sinks (console, file, OpenTelemetry)
+    /// are not affected either way.
+    /// </summary>
+    public DashboardOptions ShowDashboardRequests()
+    {
+        IncludeOwnRequests = true;
+        return this;
+    }
 }

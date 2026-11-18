@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <PackageId>SinkSharp.Sinks.Dashboard.Redis</PackageId>
+    <Version>1.0.0</Version>
+    <Description>Redis Streams history for the SinkSharp dashboard. Every pod appends to one stream, so the dashboard shows the recent history of all pods and keeps it across restarts, deployments and scale-in. Optional add-on to SinkSharp.Sinks.Dashboard: the logging thread never waits on Redis, and retention is capped by both age and count.</Description>
+    <PackageTags>logging sinksharp dashboard redis redis-streams history kubernetes multi-pod dotnet9 seq-alternative</PackageTags>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• RedisStreamHistoryStore — dashboard history in a Redis Stream, shared by every pod using the same StreamKey
+• AddSinkSharpDashboardRedisStreams() — history only; AddSinkSharpDashboardRedis(sink, signalR, streams) — backplane + history in one call
+• Non-blocking writes: events are queued and written in pipelined batches on a background task
+• Retention by age (RetentionDays, Redis 6.2+/Valkey) and by count (MaxLength, any Redis 5+)
+• Resilient to Redis interruptions: logging and the live stream continue, the dashboard serves each pod's recent events, and shared history resumes automatically
+• Requires SinkSharp.Sinks.Dashboard 1.1.0 or later
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+    </PackageReleaseNotes>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Built and integration-tested against 2.8.16. NuGet resolves a higher version if your app
+         (or Microsoft.AspNetCore.SignalR.StackExchangeRedis) asks for one. -->
+    <PackageReference Include="StackExchange.Redis" Version="2.8.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Sinks.Dashboard\SinkSharp.Sinks.Dashboard.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+</Project>

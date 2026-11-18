@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SinkSharp.Core\SinkSharp.Core.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.Dashboard\SinkSharp.Sinks.Dashboard.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.Dashboard.Redis\SinkSharp.Sinks.Dashboard.Redis.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.StackExchangeRedis" Version="10.0.*" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>

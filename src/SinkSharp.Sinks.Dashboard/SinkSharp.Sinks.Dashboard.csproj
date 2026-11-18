@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Sinks.Dashboard</PackageId>
-    <Version>1.0.5</Version>
+    <Version>1.1.0</Version>
     <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at the same host and port — no extra process, no extra port, no separate log viewer licence required. Features: real-time SignalR streaming, 500-event circular buffer replay, level and service filters, full-text and regex search, correlation ID copy to clipboard, shareable URL with active filters, JSON and CSV export, reconnect indicator, per-sink minimum level, 6 authentication modes, Redis multi-pod backplane.</Description>
     <PackageTags>logging sinksharp dashboard signalr realtime dotnet9 seq-alternative</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,6 +15,17 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.1.0 — History store, Load older, resilient live stream
+• Added: IDashboardHistoryStore — pluggable history. The in-memory buffer is the default, so existing setups work as they are. The optional SinkSharp.Sinks.Dashboard.Redis package keeps history in Redis Streams, shared across pods and preserved across restarts
+• Added: "Load older" — pages older events in from the history store, with the active level / search / correlation filters applied on the server
+• Added: GET {dashboard}/history endpoint, protected the same way as the hub and stats
+• Security: UseToken() now validates the SignalR live-stream connection as well as the stats and history endpoints. Recommended upgrade for everyone using UseToken()
+• Improved: non-blocking live stream — events reach browsers without holding the logging pipeline, whatever the state of the Redis backplane
+• Improved: always-available dashboard — while a backplane or history store is temporarily out of reach it shows the pod's own recent events, then reconnects by itself with a gentle back-off and catches up
+• Improved: clean reconnects — replayed events are de-duplicated and the list stays in time order
+• Improved: events are listed in timestamp order; event IDs are unique across pods and restarts
+• Improved: focused view — below Warning the dashboard leaves out its own traffic (its endpoints, SignalR / WebSocket / Kestrel connection logs); o.ShowDashboardRequests() includes it
+• Improved: startup line prints the bound address
 v1.0.5 — v1.1 Dashboard features
 • Added: Property filter panel — Props toolbar button; filter by any structured property key/value; dynamic key dropdown built from visible buffer; multiple filters AND-ed with level/text/time; filter badges with remove
 • Added: Log event bookmarking/pinning — 🔖 button per row pins event to sticky Pinned section above log list; max 10 pins; oldest auto-dropped when limit reached; cleared on Clear All

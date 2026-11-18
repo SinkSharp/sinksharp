@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SinkSharp.Sinks.Dashboard;
+using SinkSharp.Sinks.Dashboard.History;
 using SinkSharp.Sinks.Dashboard.Hubs;
 using SinkSharp.Sinks.Dashboard.Models;
 using SinkSharp.Sinks.Dashboard.Server;
@@ -33,6 +34,13 @@ public sealed class DashboardServer : IAsyncDisposable
     public Task Ready => _ready.Task;
 
     private readonly SinkSharp.Core.Queue.AsyncLogQueue? _queue;
+
+    /// <summary>
+    /// Optional persistent history store (e.g. <c>RedisStreamHistoryStore</c> from
+    /// <c>SinkSharp.Sinks.Dashboard.Redis</c>). When <c>null</c>, history is the
+    /// in-process buffer. The caller owns the store and disposes it.
+    /// </summary>
+    public IDashboardHistoryStore? HistoryStore { get; init; }
 
     /// <summary>Creates a standalone dashboard server on the given port.</summary>
     /// <param name="sink">The <see cref="DashboardSink"/> from <see cref="DashboardExtensions.WithDashboard(SinkSharp.Core.SinkSharpBuilder, out DashboardSink, int)"/>.</param>
@@ -66,6 +74,10 @@ public sealed class DashboardServer : IAsyncDisposable
         // DashboardTokenStore is required by LogHub — null = open access (no token auth)
         builder.Services.AddSingleton(new DashboardTokenStore(null));
 
+        var history = HistoryStore ?? new InMemoryDashboardHistoryStore(_sink.Buffer);
+        builder.Services.AddSingleton(history);
+        _sink.SetHistoryStore(history);
+
         _app = builder.Build();
 
         _app.MapHub<LogHub>("/hub");
@@ -81,7 +93,12 @@ public sealed class DashboardServer : IAsyncDisposable
             WarnCount      = s.Buffer.WarnCount,
             InfoCount      = s.Buffer.InfoCount,
             UptimeSeconds  = s.UptimeSeconds,
+            HistoryStore      = history.Name,
+            HistoryPersistent = history.IsPersistent,
         }));
+
+        _app.MapGet("/history", (HttpRequest req, CancellationToken ct) =>
+            HistoryEndpoint.HandleAsync(req, history, _sink.Buffer, ct));
 
         // Standalone server — paths are relative (no prefix), no auth configured
         _app.MapGet("/", () =>
@@ -103,7 +120,7 @@ public sealed class DashboardServer : IAsyncDisposable
         await _app.StartAsync(ct);
         _ready.TrySetResult();
 
-        Console.WriteLine($"[SinkSharp Dashboard] → http://localhost:{_port}");
+        Console.WriteLine($"[SinkSharp Dashboard] -> http://localhost:{_port}");
     }
 
     /// <summary>Stops the embedded server gracefully.</summary>
@@ -111,5 +128,12 @@ public sealed class DashboardServer : IAsyncDisposable
     {
         if (_app is not null)
             await _app.StopAsync();
+
+        // Push anything still queued for a persistent history store before exit.
+        if (HistoryStore is not null)
+        {
+            try { await HistoryStore.FlushAsync(); }
+            catch { /* best-effort at shutdown */ }
+        }
     }
 }

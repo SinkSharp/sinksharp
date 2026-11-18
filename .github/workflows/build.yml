@@ -34,6 +34,7 @@ jobs:
           dotnet pack src/SinkSharp.Enrichers.Azure     -c Release -o ./nupkg --no-build
           dotnet pack src/SinkSharp.Sinks.Dashboard     -c Release -o ./nupkg --no-build
           dotnet pack src/SinkSharp.Sinks.OpenTelemetry -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Dashboard.Redis -c Release -o ./nupkg --no-build
 
       - name: List produced packages
         run: ls -lh ./nupkg/*.nupkg

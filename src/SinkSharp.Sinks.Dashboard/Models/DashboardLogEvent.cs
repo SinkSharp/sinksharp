@@ -7,7 +7,15 @@ namespace SinkSharp.Sinks.Dashboard.Models;
 /// </summary>
 public sealed class DashboardLogEvent
 {
-    /// <summary>Unique sequential event ID.</summary>
+    // LogEvent.EventId is a per-process counter, so "42" exists in every pod and again
+    // after every restart. The dashboard keys rows, pins and history paging on Id, so it
+    // is prefixed with a per-process token to stay unique across pods and restarts.
+    private static readonly string InstanceId = Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>
+    /// Event ID, unique across pods and restarts: a per-process token followed by the
+    /// sequential <see cref="LogEvent.EventId"/>, e.g. <c>3fa1c0de-42</c>.
+    /// </summary>
     public string Id { get; init; } = string.Empty;
 
     /// <summary>UTC timestamp in ISO-8601 format.</summary>
@@ -44,7 +52,7 @@ public sealed class DashboardLogEvent
     /// <param name="e">The log event to snapshot.</param>
     public static DashboardLogEvent From(LogEvent e) => new()
     {
-        Id            = e.EventId,
+        Id            = $"{InstanceId}-{e.EventId}",
         Timestamp     = e.Timestamp.ToString("O"),
         Level         = e.Level.ToString(),
         LevelShort    = e.Level switch {
@@ -97,4 +105,10 @@ public sealed class DashboardStats
 
     /// <summary>Seconds since the dashboard server started.</summary>
     public long UptimeSeconds  { get; init; }
+
+    /// <summary>History store in use: <c>memory</c> (default) or e.g. <c>redis-streams</c>.</summary>
+    public string HistoryStore { get; init; } = "memory";
+
+    /// <summary><c>true</c> when history survives restarts and is shared across pods.</summary>
+    public bool HistoryPersistent { get; init; }
 }
