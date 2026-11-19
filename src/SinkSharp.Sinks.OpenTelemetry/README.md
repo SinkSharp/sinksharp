@@ -144,9 +144,9 @@ See [SinkSharp.OpenTelemetrySample](../../samples/SinkSharp.OpenTelemetrySample)
 ## Release notes
 
 ### v1.0.1
-- Fixed binary Protobuf field numbers to match current opentelemetry-proto spec — resolves `wrong wireType` errors on all backends
-- Fixed gRPC HTTP/2 transport for plain `http://` endpoints — `EnableMultipleHttp2Connections` and `HttpVersionPolicy.RequestVersionOrHigher`
-- Removed `Google.Protobuf` direct dependency — wire format now uses manual varint encoding
+- Binary Protobuf field numbers aligned with the current opentelemetry-proto spec — verified with Grafana Loki, Jaeger and the OTel Collector
+- gRPC over plain `http://` endpoints: HTTP/2 enforced with `EnableMultipleHttp2Connections` and `HttpVersionPolicy.RequestVersionOrHigher`
+- Lighter dependency graph: the wire format uses a built-in varint encoder, so `Google.Protobuf` is no longer required
 - Verified working with Grafana Loki 3.4.1, Jaeger 1.65.0, OTel Collector 0.164.0
 
 ### v1.0.0

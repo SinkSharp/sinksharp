@@ -225,6 +225,10 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 /* ── NEW EVENTS BANNER ── */
 #new-banner{display:none;position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:var(--accent);color:#fff;font-size:11px;font-weight:600;padding:5px 16px;border-radius:20px;cursor:pointer;z-index:20;white-space:nowrap;box-shadow:0 4px 16px rgba(99,102,241,.33)}
 #new-banner:hover{background:var(--accent2)}
+#hist-bar{display:none;align-items:center;justify-content:center;gap:10px;height:26px;flex-shrink:0;background:var(--bg2);border-top:1px solid var(--border);font-size:11px;color:var(--muted)}
+#hist-bar button{background:var(--bg3);border:1px solid var(--border);color:var(--text2);font-size:11px;padding:2px 10px;border-radius:4px;cursor:pointer}
+#hist-bar button:hover{border-color:var(--accent)}
+#hist-bar button:disabled{opacity:.5;cursor:default}
 
 /* ── EMPTY STATE ── */
 #empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;color:var(--muted);gap:8px}
@@ -423,7 +427,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
     </div>
 
     <div class="sb-foot">
-      <div class="sb-ver" id="sb-ver">v1.0.5</div>
+      <div class="sb-ver" id="sb-ver">v1.1.0</div>
     </div>
   </div>
 
@@ -487,6 +491,12 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
       </div>
     </div>
 
+    <!-- HISTORY BAR (v1.1) — pages older events in from the history store -->
+    <div id="hist-bar">
+      <span id="hist-info"></span>
+      <button id="hist-btn" onclick="loadOlder()">Load older</button>
+    </div>
+
     <!-- NEW EVENTS BANNER -->
     <div id="new-banner" onclick="resumeAndScroll()">▼ <span id="new-count">0</span> new events — click to resume</div>
 
@@ -512,9 +522,10 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 <div id="footer">
   <span class="ft-item">Buffer: <b id="ft-buf">0 / 500</b></span>
   <span class="ft-item">Showing: <b id="ft-show">0</b></span>
+  <span class="ft-item">History: <b id="ft-hist">memory</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v1.0.9 · Dashboard v1.0.5</span>
+  <span class="ft-item right">SinkSharp v1.0.10 · Dashboard v1.1.0</span>
 </div>
 
 <script>
@@ -610,13 +621,37 @@ function renderTokenUI() {
     }
 }
 
+// Reconnect policy (v1.1).
+//
+// SignalR's default schedule (0 s, 2 s, 10 s, 30 s, then give up) restarts from zero after
+// every successful reconnect. With a Redis backplane and Redis down, the server accepts
+// the socket and then drops it — so each "successful" reconnect is retried immediately,
+// about once a second, for as long as the page is open, and every attempt logs an error
+// on the server. This policy backs off when connections die young, and never gives up,
+// so the page recovers by itself once the backplane is back.
+let _connUpAt = 0;      // when the current connection was established
+let _flaps    = 0;      // consecutive connections that lasted under 30 s
+const RECONNECT_POLICY = {
+    nextRetryDelayInMilliseconds(ctx) {
+        if (ctx.previousRetryCount === 0) {
+            // A connection has just dropped: was it a short-lived one?
+            // 30 s, not less: a backplane that is down can take 10 s or more to drop the socket.
+            _flaps = (_connUpAt && Date.now() - _connUpAt < 30000) ? _flaps + 1 : 0;
+        }
+        const schedule = [0, 2000, 10000, 30000];
+        const base  = schedule[Math.min(ctx.previousRetryCount, schedule.length - 1)];
+        const flap  = _flaps ? Math.min(30000, 1000 * Math.pow(2, _flaps)) : 0;   // 2 s, 4 s, 8 s, 16 s, 30 s
+        return Math.max(base, flap);
+    }
+};
+
 function buildConnection() {
     const token = getToken();
     const base  = window.location.pathname.replace(/\/$/, '');
     const hubUrl = base + '/hub';
     if (!token || AUTH_MODE === 'none') {
         return new signalR.HubConnectionBuilder()
-            .withUrl(hubUrl).withAutomaticReconnect().build();
+            .withUrl(hubUrl).withAutomaticReconnect(RECONNECT_POLICY).build();
     }
     if (AUTH_MODE === 'bearer') {
         return new signalR.HubConnectionBuilder()
@@ -624,11 +659,11 @@ function buildConnection() {
             // Must read from sessionStorage each time so a refreshed token
             // is picked up automatically on reconnect after expiry.
             .withUrl(hubUrl, { accessTokenFactory: () => getToken() })
-            .withAutomaticReconnect().build();
+            .withAutomaticReconnect(RECONNECT_POLICY).build();
     }
     return new signalR.HubConnectionBuilder()
         .withUrl(hubUrl + '?access_token=' + encodeURIComponent(token))
-        .withAutomaticReconnect().build();
+        .withAutomaticReconnect(RECONNECT_POLICY).build();
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -656,6 +691,72 @@ let activeDetailTab = 'tab-details';
 let bufCap = 500;
 const statsUrl = window.location.pathname.replace(/\/$/, '') + '/stats';
 
+// v1.1 history — older events paged in from the server-side history store
+// (in-memory buffer by default, Redis Streams when configured).
+const historyUrl      = window.location.pathname.replace(/\/$/, '') + '/history';
+const HIST_PAGE       = 500;     // events requested per "Load older"
+const HIST_MAX_EVENTS = 10000;   // most events the page will hold once history is loaded
+const eventIds        = new Set();   // ids in allEvents — drops duplicates (reconnect replay, history overlap)
+let maxEvents      = 2000;       // grows as history is loaded, up to HIST_MAX_EVENTS
+let histCursor     = null;       // opaque position of the oldest event loaded so far
+let histHasMore    = false;
+let histStore      = 'memory';
+let histLoading    = false;
+let histPaged      = false;      // true once the user has paged — a reconnect must not rewind the cursor
+let histStateSeen  = false;      // true once the hub has replayed and reported where history stands
+let histFromFallback = false;    // true while what is on screen came from the HTTP fallback, not the hub
+let histNote       = '';
+
+// v1.1.1 — tracks whether the configured history store and the live broadcast group are
+// actually reachable right now, as opposed to `histStore` (just the configured store's
+// *name*, which /stats reports unconditionally and never changes once Redis goes down).
+// The footer and the status pill read these, not the raw store name, to show the truth.
+let liveAvailable    = true;
+let historyAvailable = true;
+let _catchUpTimer    = 0;
+// Injected at serve time from DashboardOptions.ConfigureCatchUpPolling() / DashboardServer —
+// Number(...) falls back to the same defaults if the placeholder was ever left unreplaced.
+const CATCHUP_INTERVAL_MS = Number('__CATCHUP_INTERVAL_MS__') || 4000;
+const CATCHUP_COUNT       = Number('__CATCHUP_COUNT__') || 200;
+
+// While either signal is down, new events cannot reach this page over SignalR at all
+// (a Redis-backed SignalR group send fails the same whether the viewer is on the same
+// pod or a different one), so poll the plain-HTTP history endpoint instead.
+function syncCatchUpPolling() {
+    const degraded = !liveAvailable || !historyAvailable;
+    if (degraded && !_catchUpTimer) {
+        _catchUpTimer = setInterval(catchUpNewEvents, CATCHUP_INTERVAL_MS);
+    } else if (!degraded && _catchUpTimer) {
+        clearInterval(_catchUpTimer);
+        _catchUpTimer = 0;
+    }
+}
+
+// Pulls the newest page straight from the history store over plain HTTP (no SignalR
+// involved) and merges in whatever is not already on screen. Runs only while degraded —
+// this is what makes new events show up automatically instead of needing a manual refresh.
+// Carries the active level/search/correlation filters, same as "Load older" — otherwise
+// every tick would pull the unfiltered top of the store even while viewing a narrow filter.
+async function catchUpNewEvents() {
+    if (histLoading) return;
+    try {
+        const p = new URLSearchParams({ count: String(CATCHUP_COUNT) });
+        if (activeLevel) p.set('level', activeLevel);
+        if (corrFilter)  p.set('corr', corrFilter);
+        if (searchTerm && !regexMode) p.set('q', searchTerm);
+
+        const r = await fetch(historyUrl + '?' + p.toString(), { headers: authHeaders() });
+        if (!r.ok) return;
+        const d = await r.json();
+        let gotNew = false;
+        for (const e of (d.events || [])) {
+            if (!e.id || eventIds.has(e.id)) continue;
+            if (addEvent(e)) gotNew = true;
+        }
+        if (gotNew) renderAll();
+    } catch { /* offline for now — the next tick tries again */ }
+}
+
 // ══════════════════════════════════════════════════════════════════════
 // CONNECTION
 // ══════════════════════════════════════════════════════════════════════
@@ -670,25 +771,91 @@ conn.on('log', e => {
         syncPauseBtn();
         return;
     }
-    addEvent(e);
+    const where = addEvent(e);
+    if (!where) return;         // already shown (replayed again after a reconnect)
+    if (where === 'mid') { scheduleRender(); return; }
     if (matchesFilter(e)) {
         prependRow(e, true);
         if (autoScroll) scrollToTop();
     }
 });
 
+// Sent once by the hub after the connect-time replay: where history stands.
+conn.on('history', s => {
+    // A replay that lands on a page which already had events (after an outage or a
+    // reconnect) arrives on top of them, whatever its age. Put the list back in time order.
+    const resync = histStateSeen || histFromFallback;
+    histStateSeen = true;
+    histStore = s.store || 'memory';
+    historyAvailable = s.available !== false;
+    if (!histPaged || histFromFallback) {
+        // First answer from the hub (or the first after an outage): take its position.
+        histCursor  = s.cursor || null;
+        histHasMore = !!s.hasMore;
+        histPaged   = false;
+        histFromFallback = false;
+    }
+    histNote = historyAvailable ? '' : 'History store unreachable — showing this instance only';
+    if (resync) {
+        allEvents.sort(newestFirst);   // stable
+        updateCounts();
+        renderAll();
+    }
+    renderHistoryBar();
+    syncCatchUpPolling();
+});
+
+// The hub could not join the live group (backplane unreachable) — no new event can reach
+// this page over SignalR until the next successful reconnect, so fall back to polling.
+conn.on('live', s => {
+    liveAvailable = !(s && s.available === false);
+    if (!liveAvailable) {
+        histNote = 'Live stream unavailable — showing stored events (auto-updating)';
+        setStatus('Degraded (no live stream)', 'var(--wrn)');
+        renderHistoryBar();
+    }
+    syncCatchUpPolling();
+});
+
+// If the hub has not replayed anything shortly after connecting (with a Redis backplane
+// and Redis down, the server-side connect can hang before our hub code runs), load the
+// first page over plain HTTP instead. That path does not depend on SignalR at all.
+function initialHistoryFallback() {
+    if (histStateSeen || allEvents.length) return;
+    histCursor = null; histHasMore = true; histFromFallback = true;
+    loadOlder().then(() => {
+        if (histStateSeen) return;
+        liveAvailable = false;
+        historyAvailable = false;
+        // Nothing came back either (empty buffer, or not authorised): say nothing.
+        histNote = allEvents.length ? 'Live stream unavailable — showing stored events (auto-updating)' : '';
+        renderHistoryBar();
+        syncCatchUpPolling();
+    });
+}
+
 let _reconnectCount = 0;
 conn.onreconnecting(err => {
     _reconnectCount++;
+    liveAvailable = false;   // no live delivery while the transport itself is down
     setStatus('Reconnecting (attempt ' + _reconnectCount + ')…', 'var(--wrn)');
+    syncCatchUpPolling();
 });
 conn.onreconnected(() => {
     _reconnectCount = 0;
+    _connUpAt = Date.now();
+    // Optimistic: this connection's OnConnectedAsync will send a 'live' message correcting
+    // this to false, very shortly, if its own group-join actually failed.
+    liveAvailable = true;
     setStatus('Reconnected', 'var(--ok)');
-    setTimeout(() => setStatus('Live', 'var(--inf)'), 2000);
+    // Only claim "Live" if the connection is still up — and still actually live — two
+    // seconds later. Transport can reconnect fine while the Redis group-join still fails.
+    setTimeout(() => { if (conn.state === 'Connected' && liveAvailable) setStatus('Live', 'var(--inf)'); }, 2000);
 });
 conn.onclose(err => {
+    liveAvailable = false;
     setStatus('Disconnected', 'var(--err)');
+    syncCatchUpPolling();
     if (err && (err.message?.includes('401') || err.message?.includes('Unauthorized'))) {
         sessionStorage.removeItem(TOKEN_KEY);
         showTokenBar('🔒 Session expired — paste a new token to continue');
@@ -696,19 +863,139 @@ conn.onclose(err => {
 });
 
 conn.start()
-    .then(() => setStatus('Live', 'var(--inf)'))
-    .catch(() => setStatus('Failed to connect', 'var(--err)'));
+    .then(() => { _connUpAt = Date.now(); liveAvailable = true; setStatus('Live', 'var(--inf)'); setTimeout(initialHistoryFallback, 2000); })
+    .catch(() => { liveAvailable = false; setStatus('Failed to connect', 'var(--err)'); initialHistoryFallback(); });
 
 // ══════════════════════════════════════════════════════════════════════
 // EVENT HANDLING
 // ══════════════════════════════════════════════════════════════════════
+// Is event a newer than event b? Timestamps are UTC ISO strings with 100 ns precision,
+// so string order is time order; ties within one process fall back to its sequence number.
+function isNewer(a, b) {
+    const ta = a.timestamp || '', tb = b.timestamp || '';
+    if (ta !== tb) return ta > tb;
+    const ia = String(a.id), ib = String(b.id), da = ia.lastIndexOf('-'), db = ib.lastIndexOf('-');
+    if (da > 0 && db > 0 && ia.slice(0, da) === ib.slice(0, db))
+        return Number(ia.slice(da + 1)) > Number(ib.slice(db + 1));
+    return false;
+}
+const newestFirst = (a, b) => isNewer(a, b) ? -1 : isNewer(b, a) ? 1 : 0;
+
+// Returns false (duplicate), 'top' (newest so far — the usual case) or 'mid' (it belongs
+// lower down). Events do not always arrive in the order they were logged: the pipeline
+// sends errors down a separate fast lane, and with several pods the streams interleave.
 function addEvent(e) {
     if (!e.id) e.id = Math.random().toString(36).slice(2);
-    allEvents.unshift(e);
-    if (allEvents.length > 2000) allEvents.pop();
+    if (eventIds.has(e.id)) return false;
+    eventIds.add(e.id);
+    let pos = 0;
+    while (pos < allEvents.length && pos < 500 && isNewer(allEvents[pos], e)) pos++;
+    if (pos === 0) allEvents.unshift(e); else allEvents.splice(pos, 0, e);
+    if (allEvents.length > maxEvents) { const old = allEvents.pop(); if (old) eventIds.delete(old.id); }
     updateCounts();
     rebuildServiceList();
     updateFooter();
+    return pos === 0 ? 'top' : 'mid';
+}
+
+// A row that belongs lower down cannot simply be prepended: redraw, at most ~8 times a second.
+let _renderTimer = 0;
+function scheduleRender() {
+    if (_renderTimer) return;
+    _renderTimer = setTimeout(() => { _renderTimer = 0; renderAll(); }, 120);
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.1 — HISTORY ("Load older")
+// ══════════════════════════════════════════════════════════════════════
+function authHeaders() {
+    const token = getToken();
+    if (token && AUTH_MODE === 'bearer') return { 'Authorization': 'Bearer ' + token };
+    if (token && AUTH_MODE === 'token')  return { 'X-SinkSharp-Token': token };
+    return {};
+}
+
+function historyFilterActive() {
+    return !!(activeLevel || corrFilter || (searchTerm && !regexMode));
+}
+
+function renderHistoryBar() {
+    const bar = document.getElementById('hist-bar');
+    if (!bar) return;
+    const ft = document.getElementById('ft-hist');
+    if (ft) {
+        const label = histStore === 'redis-streams' ? 'Redis Streams' : histStore;
+        ft.textContent = historyAvailable ? label : label + ' (unreachable)';
+        ft.style.color = historyAvailable ? '' : 'var(--wrn)';
+    }
+    bar.style.display = ((histHasMore || histNote) && !pinnedViewOpen) ? 'flex' : 'none';
+    const btn = document.getElementById('hist-btn');
+    btn.style.display = histHasMore ? '' : 'none';
+    btn.disabled      = histLoading;
+    btn.textContent   = histLoading ? 'Loading…'
+                      : historyFilterActive() ? 'Load older (matching filter)' : 'Load older';
+    document.getElementById('hist-info').textContent = histNote;
+}
+
+// Fetches the next page of older events. The active level / search / correlation
+// filters are applied on the server, so a filtered load pulls in older *matching*
+// events rather than paging through everything.
+async function loadOlder() {
+    if (histLoading || !histHasMore) return;
+    histLoading = true;
+    renderHistoryBar();
+    try {
+        const p = new URLSearchParams({ count: String(HIST_PAGE) });
+        if (histCursor)  p.set('cursor', histCursor);
+        if (activeLevel) p.set('level', activeLevel);
+        if (corrFilter)  p.set('corr', corrFilter);
+        if (searchTerm && !regexMode) p.set('q', searchTerm);
+
+        const r = await fetch(historyUrl + '?' + p.toString(), { headers: authHeaders() });
+        if (r.status === 401) {
+            sessionStorage.removeItem(TOKEN_KEY);
+            showTokenBar('🔒 Session expired — paste a new token to continue');
+            return;
+        }
+        if (!r.ok) { histNote = 'History unavailable (HTTP ' + r.status + ')'; return; }
+
+        const d   = await r.json();
+        const evs = (d.events || []).slice().sort(newestFirst);   // all older than what is loaded
+        maxEvents = Math.min(HIST_MAX_EVENTS, Math.max(maxEvents, allEvents.length + evs.length));
+        let added = 0;
+        for (const e of evs) {
+            if (!e.id || eventIds.has(e.id) || allEvents.length >= maxEvents) continue;
+            eventIds.add(e.id);
+            allEvents.push(e);
+            added++;
+        }
+        histPaged   = true;
+        histCursor  = d.cursor || histCursor;
+        histHasMore = !!d.hasMore;
+        if (d.store) histStore = d.store;
+        historyAvailable = d.available !== false;
+        syncCatchUpPolling();
+        if (allEvents.length >= HIST_MAX_EVENTS) {
+            histHasMore = false;
+            histNote = HIST_MAX_EVENTS.toLocaleString() + ' events loaded — Clear, then filter, to look further back';
+        } else if (!historyAvailable) {
+            histNote = 'History store unreachable — showing this instance only';
+        } else if (added) {
+            histNote = 'Loaded ' + added.toLocaleString() + ' older';
+        } else if (d.hasMore) {
+            histNote = 'No matches in the last ' + (d.scanned || 0).toLocaleString() + ' events scanned — load again to keep looking';
+        } else {
+            histNote = 'No older events';
+        }
+        updateCounts();
+        rebuildServiceList();
+        renderAll();
+    } catch {
+        histNote = 'History request failed';
+    } finally {
+        histLoading = false;
+        renderHistoryBar();
+    }
 }
 
 function updateCounts() {
@@ -789,14 +1076,14 @@ function prependRow(e, animate) {
     const es = document.getElementById('empty-state');
     if (es) es.remove();
     filtered.unshift(e);
-    if (filtered.length > 2000) filtered.pop();
+    if (filtered.length > maxEvents) filtered.pop();
     const list = document.getElementById('log-list');
     const div  = document.createElement('div');
     div.innerHTML = rowHtml(e, animate);
     const row = div.firstElementChild;
     row.addEventListener('click', () => selectRow(row.dataset.id));
     list.insertBefore(row, list.firstChild);
-    while (list.children.length > 2001) list.removeChild(list.lastChild);
+    while (list.children.length > maxEvents + 1) list.removeChild(list.lastChild);
     updateFooter();
 }
 
@@ -1005,6 +1292,7 @@ function updateFooter() {
     if (corrFilter) document.getElementById('ft-corr-val').textContent = corrFilter.slice(0,12);
     fs.style.display = activeSvc ? '' : 'none';
     if (activeSvc) document.getElementById('ft-svc-val').textContent = activeSvc;
+    renderHistoryBar();
 }
 
 function rebuildServiceList() {
@@ -1031,6 +1319,8 @@ function clearAll() {
     renderPropFilterBadges();
     updatePropFilterBtn();
     allEvents = []; filtered = [];
+    eventIds.clear(); maxEvents = 2000;
+    histCursor = null; histHasMore = true; histPaged = true; histNote = '';
     document.getElementById('log-list').innerHTML = EMPTY_HTML;
     selectedId = null;
     corrFilter = ''; searchTerm = ''; activeLevel = ''; activeSvc = '';
@@ -1296,8 +1586,9 @@ function togglePause() {
     syncPauseBtn();
     if (!paused) {
         pendingFlush.forEach(e => {
-            addEvent(e);
-            if (matchesFilter(e)) prependRow(e, false);
+            const where = addEvent(e);
+            if (where === 'mid') scheduleRender();
+            else if (where && matchesFilter(e)) prependRow(e, false);
         });
         pendingFlush = []; pendingCount = 0;
         document.getElementById('new-banner').style.display = 'none';
@@ -1441,6 +1732,9 @@ async function pollStats() {
         document.getElementById('st-q').textContent        = d.pendingInQueue  ?? 0;
         document.getElementById('st-drop').textContent     = d.totalDropped    ?? 0;
         bufCap = d.bufferCapacity ?? 500;
+        // Keep the footer's history label right even when the hub has not answered
+        // (e.g. backplane unreachable): the stats endpoint always knows the store.
+        if (d.historyStore && d.historyStore !== histStore) { histStore = d.historyStore; renderHistoryBar(); }
         document.getElementById('st-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
         document.getElementById('ft-buf').textContent      = Math.min(allEvents.length, bufCap) + ' / ' + bufCap;
         const up = d.uptimeSeconds || 0;

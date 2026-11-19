@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using SinkSharp.Sinks.Dashboard.History;
 using SinkSharp.Sinks.Dashboard.Hubs;
 using SinkSharp.Sinks.Dashboard.Models;
 using SinkSharp.Core.Queue;
@@ -43,6 +45,7 @@ public static class DashboardMiddlewareExtensions
         services.AddSingleton(sink.Buffer);
         if (!services.Any(d => d.ServiceType == typeof(DashboardTokenStore)))
             services.AddSingleton(new DashboardTokenStore(null));
+        AddDefaultHistoryStore(services);
         return services;
     }
 
@@ -70,8 +73,16 @@ public static class DashboardMiddlewareExtensions
             services.AddSingleton(new DashboardTokenStore(null));
         var signalRBuilder = services.AddSignalR();
         configureSignalR(signalRBuilder);
+        AddDefaultHistoryStore(services);
         return services;
     }
+
+    // In-memory history unless a persistent store (e.g. Redis Streams from
+    // SinkSharp.Sinks.Dashboard.Redis) has been or is later registered — TryAdd never
+    // replaces an existing registration, and the Redis package replaces this one.
+    private static void AddDefaultHistoryStore(IServiceCollection services) =>
+        services.TryAddSingleton<IDashboardHistoryStore>(sp =>
+            new InMemoryDashboardHistoryStore(sp.GetRequiredService<LogBuffer>()));
 
     /// <summary>
     /// Mounts the SinkSharp real-time log dashboard on the given path of your existing
@@ -120,9 +131,15 @@ public static class DashboardMiddlewareExtensions
             : app.Services.GetRequiredService<DashboardTokenStore>();
 
         var sink   = app.Services.GetRequiredService<DashboardSink>();
+        // Before anything else touches SignalR: creating its services already logs.
+        sink.SetSelfPath(opts.IncludeOwnRequests ? null : pathPrefix);
         var hubCtx = app.Services.GetRequiredService<IHubContext<LogHub>>();
         sink.SetHubContext(hubCtx);
         sink.SetTokenStore(tokenStore);
+
+        var history = app.Services.GetService<IDashboardHistoryStore>()
+                   ?? new InMemoryDashboardHistoryStore(sink.Buffer);
+        sink.SetHistoryStore(history);
 
         var queue = app.Services.GetService<AsyncLogQueue>();
         if (queue is not null)
@@ -172,6 +189,20 @@ public static class DashboardMiddlewareExtensions
                     if (!tokenStore.IsValid(t))
                     { await ctx.Response.WriteAsJsonAsync(new DashboardStats()); return; }
                 }
+                else if (ctx.Request.Path.StartsWithSegments($"{pathPrefix}/history"))
+                {
+                    var t = ctx.Request.Headers["X-SinkSharp-Token"].FirstOrDefault()
+                         ?? ctx.Request.Query["access_token"].FirstOrDefault();
+                    if (!tokenStore.IsValid(t))
+                    { await ctx.Response.WriteAsJsonAsync(new DashboardHistoryPage { Store = history.Name }); return; }
+                }
+                else if (ctx.Request.Path.StartsWithSegments($"{pathPrefix}/health"))
+                {
+                    var t = ctx.Request.Headers["X-SinkSharp-Token"].FirstOrDefault()
+                         ?? ctx.Request.Query["access_token"].FirstOrDefault();
+                    if (!tokenStore.IsValid(t))
+                    { await ctx.Response.WriteAsJsonAsync(new DashboardHealth { HistoryStore = history.Name, HistoryPersistent = history.IsPersistent }); return; }
+                }
                 await next();
             });
         }
@@ -179,7 +210,10 @@ public static class DashboardMiddlewareExtensions
         // UI — NEVER protected. Page must always load so token bar can appear.
         // Only hub + stats get RequireAuthorization in bearer mode.
         // UI — always accessible, auth mode injected into HTML
-        var html  = DashboardHtml.Content.Replace("__AUTH_MODE__", authMode);
+        var html  = DashboardHtml.Content
+            .Replace("__AUTH_MODE__", authMode)
+            .Replace("__CATCHUP_INTERVAL_MS__", opts.CatchUpIntervalMs.ToString())
+            .Replace("__CATCHUP_COUNT__", opts.CatchUpCount.ToString());
         var ui    = app.MapGet(pathPrefix, () => Results.Content(html, "text/html"));
 
         // Hub and stats
@@ -196,7 +230,21 @@ public static class DashboardMiddlewareExtensions
                 InfoCount      = buf.InfoCount,
                 BufferCapacity = buf.Capacity,
                 UptimeSeconds  = s.UptimeSeconds,
+                HistoryStore        = history.Name,
+                HistoryPersistent   = history.IsPersistent,
+                HistoryTotalWritten = history.TotalWritten,
+                HistoryTotalDropped = history.TotalDropped,
             }));
+
+        // History paging ("Load older") — same protection as hub + stats.
+        var hist = app.MapGet($"{pathPrefix}/history", (HttpRequest req, CancellationToken ct) =>
+            HistoryEndpoint.HandleAsync(req, history, sink.Buffer, ct));
+
+        // Monitoring-oriented check of the history store, independent of any open dashboard —
+        // for uptime probes and a quick curl, not the dashboard's own footer (which reflects
+        // what the last connected browser was told, and can be stale with none open).
+        var health = app.MapGet($"{pathPrefix}/health", (CancellationToken ct) =>
+            HealthEndpoint.HandleAsync(history, ct));
 
         // bearer mode: RequireAuthorization on hub + stats ONLY — never on UI page
         if (opts.UseAuthorization)
@@ -204,18 +252,31 @@ public static class DashboardMiddlewareExtensions
             if (opts._rolePolicy is { Length: > 0 })
             {
                 var ra = new AuthorizeAttribute { Roles = string.Join(",", opts._rolePolicy) };
-                hub.RequireAuthorization(ra); stats.RequireAuthorization(ra);
+                hub.RequireAuthorization(ra); stats.RequireAuthorization(ra); hist.RequireAuthorization(ra); health.RequireAuthorization(ra);
             }
             else if (opts.PolicyName is not null)
-            { hub.RequireAuthorization(opts.PolicyName); stats.RequireAuthorization(opts.PolicyName); }
+            { hub.RequireAuthorization(opts.PolicyName); stats.RequireAuthorization(opts.PolicyName); hist.RequireAuthorization(opts.PolicyName); health.RequireAuthorization(opts.PolicyName); }
             else
-            { hub.RequireAuthorization(); stats.RequireAuthorization(); }
+            { hub.RequireAuthorization(); stats.RequireAuthorization(); hist.RequireAuthorization(); health.RequireAuthorization(); }
         }
 
         if (opts.EndpointConfig is not null)
-        { opts.EndpointConfig(ui); opts.EndpointConfig(hub); opts.EndpointConfig(stats); }
+        { opts.EndpointConfig(ui); opts.EndpointConfig(hub); opts.EndpointConfig(stats); opts.EndpointConfig(hist); opts.EndpointConfig(health); }
 
-        Console.WriteLine($"[SinkSharp Dashboard] → {app.Urls.FirstOrDefault() ?? "http://localhost"}{pathPrefix}");
+        // The bound addresses are only known once the server has started; printing here
+        // (as 1.0.5 did) always showed "http://localhost" with no port. ASCII arrow: the
+        // Unicode one rendered as garbage in Windows PowerShell.
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            try
+            {
+                var address = (app.Urls.FirstOrDefault() ?? "http://localhost").TrimEnd('/')
+                    .Replace("://[::]", "://localhost").Replace("://0.0.0.0", "://localhost")
+                    .Replace("://+", "://localhost").Replace("://*", "://localhost");
+                Console.WriteLine($"[SinkSharp Dashboard] -> {address}{pathPrefix}");
+            }
+            catch { /* never fail startup over a banner */ }
+        });
         return app;
     }
 

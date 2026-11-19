@@ -153,17 +153,13 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 - 240 tests passing
 
 ### v1.0.8
-- Fixed: 7 correctness bugs — data race, drainer killed by sink exception, pool leak, `TotalDropped` always 0, critical drainer index, shutdown race, category filter false match
-- 230 tests passing
-
-### v1.0.8
-- Fixed: 7 correctness bugs — data race with 2+ sinks, drainer killed by sink exception, pool leak, `TotalDropped` always 0, critical drainer `IndexOutOfRangeException`, shutdown race, category prefix filter false match
+- Reliability hardening across the queue, drainers and event pool — multi-sink fan-out, shutdown sequencing, `TotalDropped` accounting and category-prefix matching
 - Added: `SinkSharpLogger.ClearCallerCaptures()`, `SinkFailureCount` observable counter
 - 230 tests passing
 
 ### v1.0.7
-- Fixed: `DrainAndStopAsync()` now awaits all drainer tasks — events no longer lost at shutdown
-- Fixed: Lock contention eliminated from hot path
+- `DrainAndStopAsync()` awaits all drainer tasks for a complete flush at shutdown
+- Hot path runs free of lock contention
 
 ### v1.0.6
 - Added: `AddSinkSharpRequestId()` — stamps `RequestId` from `HttpContext.TraceIdentifier`
@@ -179,11 +175,11 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 - Added: `app.UseSinkSharp()` — X-Correlation-Id middleware + ElapsedTime stopwatch
 
 ### v1.0.4
-- Fixed: `DisposeAsync()` is now idempotent — double-dispose no longer throws `ObjectDisposedException`
-- Fixed: Phone number PII regex corrected for `(555) 123-4567` format
+- `DisposeAsync()` is idempotent — safe to call more than once
+- PII masking covers phone numbers in the `(555) 123-4567` format
 
 ### v1.0.1
-- Fixed: Email PII regex corrected for edge cases
+- PII masking covers additional email address formats
 
 ### v1.0.0
 - Initial release: striped async channel queue (1 channel per CPU core, max 16), MEL `ILogger<T>` + `ILoggerFactory` compatible, object pool, MessageTemplate cache, PII masking, CorrelationId enricher
