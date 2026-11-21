@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.0.10</Version>
+    <Version>1.0.11</Version>
     <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp correlation requestid usercontext middleware</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,6 +15,12 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.0.11 — Shutdown-drain correctness fix
+• Fixed: AsyncLogQueue.DrainAndStopAsync() could replay an already-fanned-out event when a slower sink (e.g. a webhook HTTP call) was still in flight at shutdown and a faster sink in the same fan-out had already delivered it — a faster sink no longer fires twice for an event that fully completed before shutdown cancellation hit
+• Guarantees every enqueued event is still delivered exactly once, including the one event that was itself in flight at the moment of shutdown — covers both a single-sink pipeline (the in-flight event is retried, never dropped) and a multi-sink fan-out (already-completed sinks for earlier events are never replayed)
+• Added: regression tests covering a fast + slow/cancellable sink pair sharing a fan-out, and a single-sink pipeline with an in-flight event, both during DrainAndStopAsync
+• All existing functionality unchanged — safe to upgrade from 1.0.10
+
 v1.0.10 — Dependency updates
 • Microsoft.Extensions.Logging.Abstractions updated to 10.0.15
 • Microsoft.Extensions.Hosting.Abstractions updated to 10.0.15

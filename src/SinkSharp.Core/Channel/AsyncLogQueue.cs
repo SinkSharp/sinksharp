@@ -14,9 +14,12 @@ namespace SinkSharp.Core.Queue;
 ///   1 unbounded critical channel for Error/Critical (never dropped)
 ///   N background drainers (one per stripe) + 1 critical drainer
 ///
-/// Writers pick their stripe by Thread.CurrentThread.ManagedThreadId % N
-/// so hot producer threads each own a dedicated channel — zero contention
-/// between producers writing to different stripes.
+/// Writers are assigned a small rotating window of stripes on their first
+/// call (see GetThreadStripe()), cached per-thread thereafter, and cycle
+/// through that window on each subsequent call — no cross-thread
+/// synchronization on the hot path, and no single stripe can absorb one
+/// thread's entire volume the way a fixed one-stripe-per-thread assignment
+/// could under a load burst serviced by very few real threads.
 ///
 /// Root cause of old bottleneck:
 ///   Single channel + single drainer = all N producers compete for
@@ -38,6 +41,59 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     private readonly int                  _stripeCount;
     private readonly int                      _perStripeCapacity; // fixed at construction
     private readonly CancellationTokenSource _cts = new();
+
+    // Stripe assignment (per queue instance).
+    //
+    // Pure thread-affinity striping — whether by hashing ManagedThreadId (the
+    // original approach) or by a simple one-stripe-per-thread round-robin (our
+    // first attempt at this fix) — has a ceiling it can't get past: it can only
+    // ever spread load across as many stripes as there are DISTINCT THREADS
+    // actually calling Enqueue(). Under a sustained burst of long-running
+    // synchronous producer work (not short, yielding calls), the .NET thread
+    // pool grows slowly — roughly one new worker thread per ~500ms of sustained
+    // starvation — so far fewer real threads than logical producers can end up
+    // doing ALL the writing, each one grinding through several producers'
+    // worth of volume sequentially. Pinning a thread like that to a single
+    // stripe for its entire lifetime just moves the hot spot around; it was
+    // never the actual fix.
+    //
+    // Instead, each thread is given a small rotating WINDOW of stripes
+    // (StripesPerThread of them) rather than exactly one. The window's starting
+    // point is still assigned round-robin per thread (so different threads'
+    // windows start at different offsets), but each call from that thread
+    // cycles to the next stripe within its window. That caps how much any one
+    // real thread can dump onto a single stripe to roughly 1/StripesPerThread
+    // of its total volume, without needing a cross-thread atomic on every call
+    // — the per-call cycling is a purely thread-local counter.
+    private const int StripesPerThread = 4;
+
+    private long _stripeRoundRobin = -1;
+    [ThreadStatic] private static AsyncLogQueue? _tlsStripeOwner;
+    [ThreadStatic] private static int _tlsStripeWindowBase;
+    [ThreadStatic] private static int _tlsStripeCallCounter;
+
+    /// <summary>
+    /// Returns the stripe index for this call, from this thread's assigned
+    /// rotating window for THIS queue instance. The window's starting offset is
+    /// assigned via round-robin on this thread's first call and cached
+    /// thereafter; which stripe within the window is used then cycles on every
+    /// call via a thread-local counter (no cross-thread synchronization).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int GetThreadStripe()
+    {
+        if (!ReferenceEquals(_tlsStripeOwner, this))
+        {
+            _tlsStripeWindowBase  = (int)(Interlocked.Increment(ref _stripeRoundRobin) % _stripeCount);
+            _tlsStripeOwner       = this;
+            _tlsStripeCallCounter = 0;
+        }
+
+        var window = Math.Min(StripesPerThread, _stripeCount);
+        var offset = _tlsStripeCallCounter % window;
+        _tlsStripeCallCounter++;
+        return (_tlsStripeWindowBase + offset) % _stripeCount;
+    }
 
     // Lifecycle state machine (C3 fix — coordinated shutdown).
     // Producers read this before writing; DrainAndStopAsync transitions through the states.
@@ -174,7 +230,10 @@ public sealed class AsyncLogQueue : IAsyncDisposable
 
     /// <summary>
     /// Enqueue a log event. ~150ns. Never blocks. Never throws.
-    /// Thread picks stripe by ManagedThreadId — hot threads stay on same stripe.
+    /// Each thread is assigned a small rotating window of stripes on its first
+    /// call to this queue instance (see GetThreadStripe()) and cycles through
+    /// that window on each call — spreads one thread's own volume across a few
+    /// stripes instead of pinning it to exactly one.
     /// Error/Critical → unbounded critical channel, never dropped.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -199,8 +258,8 @@ public sealed class AsyncLogQueue : IAsyncDisposable
             return;
         }
 
-        // Stripe by thread ID — deterministic, no extra allocation.
-        var stripeIdx = Thread.CurrentThread.ManagedThreadId % _stripeCount;
+        // Stripe from this thread's rotating window — see GetThreadStripe().
+        var stripeIdx = GetThreadStripe();
         var stripe    = _stripes[stripeIdx];
 
         // C1 fix: DropOldest drop detection via atomic per-stripe occupancy counter.
@@ -390,11 +449,40 @@ public sealed class AsyncLogQueue : IAsyncDisposable
                 // rescueQ inside the OCE handler, which is the only path where
                 // the rescue queue needs to be in sync.
                 var batchCount = batch.Count;
-                foreach (var ev in batch)
+                var dispatched = 0;
+                try
                 {
-                    await _pipeline.ProcessAsync(ev, ct);
-                    Interlocked.Increment(ref _totalProcessed);
-                    if (stripeIdx >= 0) Interlocked.Increment(ref _stripeProcessed[stripeIdx]);
+                    foreach (var ev in batch)
+                    {
+                        await _pipeline.ProcessAsync(ev, ct);
+
+                        // Count this item as dispatched only AFTER it fully completes —
+                        // not before awaiting it. If cancellation aborts THIS event's own
+                        // ProcessAsync call (the item currently in flight when shutdown hits),
+                        // it must NOT be counted here: it never finished, so it has to stay in
+                        // `batch` and be retried by the OCE handler below, or it would be lost
+                        // outright. Only events that fully completed before the one that threw
+                        // are excluded from that replay — that's what stops an already-finished
+                        // fast sink (e.g. console) from firing a second time for THOSE events,
+                        // without ever dropping the event that was genuinely still in progress.
+                        dispatched++;
+                        Interlocked.Increment(ref _totalProcessed);
+                        if (stripeIdx >= 0) Interlocked.Increment(ref _stripeProcessed[stripeIdx]);
+                    }
+                }
+                catch
+                {
+                    // Sync the rescue queue for everything that fully completed, then drop
+                    // just those entries from `batch` — the item that was still in flight (and
+                    // everything after it) stays in `batch` and in rescueQ, so the outer OCE
+                    // handler below retries it with CancellationToken.None and still delivers it.
+                    for (var i = 0; i < dispatched; i++)
+                    {
+                        rescueQ.TryDequeue(out _);
+                        if (stripeIdx >= 0) Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
+                    }
+                    batch.RemoveRange(0, dispatched);
+                    throw;
                 }
 
                 // IMPORTANT: clear batch BEFORE the rescue dequeue loop.

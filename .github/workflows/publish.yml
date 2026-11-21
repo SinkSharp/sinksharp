@@ -18,6 +18,12 @@ name: Publish to NuGet
 #   git tag file/v1.0.3    && git push origin file/v1.0.3
 #   git tag azure/v1.0.1   && git push origin azure/v1.0.1
 #
+#   git tag slack/v1.0.0 && git push origin slack/v1.0.0
+#     → publishes SinkSharp.Sinks.Slack only
+#
+#   git tag teams/v1.0.0 && git push origin teams/v1.0.0
+#     → publishes SinkSharp.Sinks.MicrosoftTeams only
+#
 # This prevents re-publishing packages that haven't changed
 # (NuGet rejects duplicates, but explicit control is cleaner).
 
@@ -31,6 +37,8 @@ on:
       - 'console/v*'
       - 'file/v*'
       - 'azure/v*'
+      - 'slack/v*'
+      - 'teams/v*'
 
 jobs:
   # ── Job 1: build + test (gate) ──────────────────────────────────────────────
@@ -98,6 +106,8 @@ jobs:
             console)   SRC="src/SinkSharp.Sinks.Console"           ; NAME="SinkSharp.Sinks.Console"           ;;
             file)      SRC="src/SinkSharp.Sinks.File"              ; NAME="SinkSharp.Sinks.File"              ;;
             azure)     SRC="src/SinkSharp.Enrichers.Azure"         ; NAME="SinkSharp.Enrichers.Azure"         ;;
+            slack)     SRC="src/SinkSharp.Sinks.Slack"              ; NAME="SinkSharp.Sinks.Slack"              ;;
+            teams)     SRC="src/SinkSharp.Sinks.MicrosoftTeams"     ; NAME="SinkSharp.Sinks.MicrosoftTeams"     ;;
             *)         echo "Unknown tag prefix: $PREFIX"; exit 1  ;;
           esac
 

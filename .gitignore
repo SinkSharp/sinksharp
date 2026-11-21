@@ -5,6 +5,9 @@ obj/
 *.suo
 .vs/
 
+# Local webhook sample settings (keeps real webhook URLs out of source control)
+samples/SinkSharp.WebhookAlertSample/Properties/launchSettings.json
+
 # BenchmarkDotNet artifacts
 BenchmarkDotNet.Artifacts/
 

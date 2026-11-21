@@ -24,6 +24,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.Sinks.OpenTelemet
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.Sinks.Dashboard.Redis", "src\SinkSharp.Sinks.Dashboard.Redis\SinkSharp.Sinks.Dashboard.Redis.csproj", "{C4C8EB01-7910-4894-87E9-07AA0181F2F9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.Sinks.Slack", "src\SinkSharp.Sinks.Slack\SinkSharp.Sinks.Slack.csproj", "{D5D9FC02-8021-4905-98F0-18BB0292F3FA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.Sinks.MicrosoftTeams", "src\SinkSharp.Sinks.MicrosoftTeams\SinkSharp.Sinks.MicrosoftTeams.csproj", "{E6EA0D13-9132-4A16-A9F1-29CC1404040B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -66,6 +70,14 @@ Global
 		{C4C8EB01-7910-4894-87E9-07AA0181F2F9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C4C8EB01-7910-4894-87E9-07AA0181F2F9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{C4C8EB01-7910-4894-87E9-07AA0181F2F9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D5D9FC02-8021-4905-98F0-18BB0292F3FA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D5D9FC02-8021-4905-98F0-18BB0292F3FA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D5D9FC02-8021-4905-98F0-18BB0292F3FA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D5D9FC02-8021-4905-98F0-18BB0292F3FA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E6EA0D13-9132-4A16-A9F1-29CC1404040B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E6EA0D13-9132-4A16-A9F1-29CC1404040B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E6EA0D13-9132-4A16-A9F1-29CC1404040B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E6EA0D13-9132-4A16-A9F1-29CC1404040B}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -79,5 +91,7 @@ Global
 		{77777777-7777-7777-7777-777777777777} = {CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC}
 		{A1B2C3D4-E5F6-7890-ABCD-A1B2C3D4E5F6} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
 		{C4C8EB01-7910-4894-87E9-07AA0181F2F9} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
+		{D5D9FC02-8021-4905-98F0-18BB0292F3FA} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
+		{E6EA0D13-9132-4A16-A9F1-29CC1404040B} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
 	EndGlobalSection
 EndGlobal

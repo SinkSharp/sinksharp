@@ -39,6 +39,8 @@ See [benchmarks/README.md](benchmarks/README.md) for full methodology and raw nu
 | [SinkSharp.Sinks.Dashboard.Redis](src/SinkSharp.Sinks.Dashboard.Redis) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Dashboard.Redis.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Dashboard.Redis) | Shared, persistent dashboard history on Redis Streams |
 | [SinkSharp.Enrichers.Azure](src/SinkSharp.Enrichers.Azure) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Enrichers.Azure.svg)](https://www.nuget.org/packages/SinkSharp.Enrichers.Azure) | Azure context (region, resource group, pod) |
 | [SinkSharp.Sinks.OpenTelemetry](src/SinkSharp.Sinks.OpenTelemetry) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.OpenTelemetry.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.OpenTelemetry) | OTLP log export + distributed tracing — Jaeger, Grafana Loki, Datadog, New Relic, Azure Monitor |
+| [SinkSharp.Sinks.Slack](src/SinkSharp.Sinks.Slack) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Slack.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Slack) | Push alerting — Slack Incoming Webhook, no OAuth or bot token |
+| [SinkSharp.Sinks.MicrosoftTeams](src/SinkSharp.Sinks.MicrosoftTeams) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.MicrosoftTeams.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.MicrosoftTeams) | Push alerting — Teams channel Workflow webhook, Adaptive Card |
 
 ---
 
@@ -367,6 +369,33 @@ Every log record arrives at your backend carrying `CorrelationId`, `UserId`, `Re
 
 See [SinkSharp.Sinks.OpenTelemetry](src/SinkSharp.Sinks.OpenTelemetry) for the full reference and [SinkSharp.OpenTelemetrySample](samples/SinkSharp.OpenTelemetrySample) for a working Docker Compose setup.
 
+---
+
+## Alerting — Slack / Teams
+
+Push notifications for the handful of events someone needs to see right now, alongside the Dashboard's pull model for browsing everything. Two thin sinks, no OAuth, no bot token — just a webhook URL. Pair either with a per-sink minimum level so only Error/Critical reaches the channel.
+
+```bash
+dotnet add package SinkSharp.Sinks.Slack
+dotnet add package SinkSharp.Sinks.MicrosoftTeams
+```
+
+```csharp
+builder.Services.AddSinkSharp(options => options
+    .WriteTo(new ColoredConsoleSink())
+    .WriteTo(new SlackWebhookSink(new SlackWebhookSinkOptions
+    {
+        WebhookUrl = builder.Configuration["Slack:WebhookUrl"]!,
+    }), LogLevel.Error)
+    .WriteTo(new TeamsWebhookSink(new TeamsWebhookSinkOptions
+    {
+        WebhookUrl = builder.Configuration["Teams:WebhookUrl"]!,
+    }), LogLevel.Error));
+```
+
+Each message carries a level badge, the rendered message, category/timestamp/correlation-id fields, and the exception as a code block (Slack) or monospace block (Teams). The Teams sink targets the current channel **Workflow** webhook — today's supported way to post into a channel.
+
+See [SinkSharp.Sinks.Slack](src/SinkSharp.Sinks.Slack) and [SinkSharp.Sinks.MicrosoftTeams](src/SinkSharp.Sinks.MicrosoftTeams) for the full reference, and [SinkSharp.WebhookAlertSample](samples/SinkSharp.WebhookAlertSample) for a runnable example against a real webhook.
 
 ---
 

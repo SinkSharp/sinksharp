@@ -1,3 +1,38 @@
+## [SinkSharp.Core 1.0.11] — 2026-11-19 — Shutdown-drain correctness fix
+
+### Fixed
+- `AsyncLogQueue.DrainAndStopAsync()` now delivers every event exactly once, even when the drain's shutdown cancellation lands mid-flight. Previously, if a fast sink (e.g. the console sink) and a slower sink (e.g. a webhook HTTP call) were both wired to the same event and the slower one was still in flight when shutdown cancellation fired, the already-delivered fast sink could be replayed a second time for that event.
+- Every enqueued event — including the one that was itself in flight at the exact moment of shutdown — is now still guaranteed to be delivered, in both a single-sink pipeline and a multi-sink fan-out.
+
+### Added
+- Regression tests covering a fast sink alongside a slow, cancellable sink sharing a fan-out during drain (`DrainAndStopAsync_CancelsMidFanOut_NeverDeliversAnEventTwice`), and a single-sink pipeline with an event still in flight at shutdown (`DrainAndStopAsync_CancelsMidSingleSink_NeverLosesTheInFlightEvent`).
+
+---
+
+## [SinkSharp.Sinks.Slack 1.0.0] — 2026-11-19 — Initial release
+
+### Added
+- `SlackWebhookSink` — posts log events to a Slack channel via an Incoming Webhook URL. No OAuth app, no bot token.
+- Block Kit message: level badge, rendered message, a fields row (category, UTC timestamp, correlation ID when present), and the exception as a code block.
+- Message text falls back to the raw message template if `RenderedMessage` hasn't been populated yet (only relevant if the sink is driven outside the standard pipeline), so every message posted to Slack is always meaningful.
+- JSON payload no longer `\uXXXX`-escapes emoji and non-ASCII punctuation (e.g. "…") — Slack decodes both forms identically, this is purely for readable logs/network captures while debugging.
+- One retry with short back-off (300ms, 600ms, …) on a transient failure, configurable via `MaxRetries`; a persistent failure throws so the pipeline's own sink-failure handling logs and counts it, the same as any other sink.
+- Short default HTTP timeout (5s) so a hung webhook call doesn't stall that event's sink fan-out. `SlackWebhookSinkOptions.HttpClient` lets you bring your own (e.g. from `IHttpClientFactory`).
+- Intended as a push alerting channel alongside the Dashboard's pull model — pair it with a per-sink minimum level (usually `LogLevel.Error`) so only what someone needs to see right now reaches the channel.
+
+---
+
+## [SinkSharp.Sinks.MicrosoftTeams 1.0.0] — 2026-11-19 — Initial release
+
+### Added
+- `TeamsWebhookSink` — posts log events to a Microsoft Teams channel as an Adaptive Card, via a channel Workflow webhook, today's supported way to post into a channel.
+- Card: level badge, rendered message, a fact set (category, UTC timestamp, correlation ID when present), and the exception as a monospace block.
+- Message text falls back to the raw message template if `RenderedMessage` hasn't been populated yet (only relevant if the sink is driven outside the standard pipeline), so every card posted to Teams is always meaningful.
+- JSON payload no longer `\uXXXX`-escapes emoji and non-ASCII punctuation (e.g. "…") — Teams decodes both forms identically, this is purely for readable logs/network captures while debugging.
+- Same retry, timeout and `HttpClient` override behaviour as `SinkSharp.Sinks.Slack` — see above.
+
+---
+
 ## [SinkSharp.Sinks.Dashboard 1.1.0] — 2026-11-16 — History store, Load older, resilient live stream
 
 ### Security

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>SinkSharp.Sinks.MicrosoftTeams</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <Description>Microsoft Teams alerting sink for SinkSharp. Posts Error/Critical log events to a Teams channel as an Adaptive Card via a channel Workflow webhook — today's supported way to post into a channel. Pair it with a per-sink minimum level so only what someone needs to see right now reaches the channel.</Description>
+    <PackageTags>logging sinksharp teams microsoft-teams webhook adaptive-cards alerting notifications dotnet dotnet9 structured-logging seq-alternative</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• TeamsWebhookSink — posts an Adaptive Card to a Teams channel Workflow webhook, today's supported way to post into a channel
+• Card includes a level badge, the rendered message, a fact set (category/timestamp/correlation-id), and the exception as a monospace block
+• One retry with short back-off on a transient failure (configurable); never crashes the pipeline — failures surface through the pipeline's own sink-failure logging, same as every other sink
+• Short default HTTP timeout (5s) so a hung webhook call doesn't stall the event's sink fan-out
+• Bring your own HttpClient (e.g. from IHttpClientFactory) via TeamsWebhookSinkOptions.HttpClient
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+    </PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
+  </ItemGroup>
+</Project>
