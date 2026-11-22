@@ -18,15 +18,18 @@ namespace SinkSharp.Benchmarks;
 ///    5% Error (failures → critical channel, never dropped)
 ///
 /// Run with more iterations than normal to capture GC pause spikes.
-/// The P95/P99/Max columns show worst-case caller impact.
+/// The P95/Max columns show worst-case caller impact.
 ///
-/// NOTE: P99 here is the 99th percentile of BenchmarkDotNet's own measured
-/// iteration times (each iteration = InvocationCount calls, unrolled), not a
-/// true per-individual-logging-call latency percentile. For a genuine
-/// per-call P99/P99.9 (e.g. to catch a single rare slow call hidden inside
-/// an otherwise-fast batch), record individual call durations directly —
-/// ideally into a histogram such as HdrHistogram — rather than relying on
-/// BenchmarkDotNet's batch-level statistics.
+/// NOTE on the name: despite being called P99LatencyBenchmark, this reports
+/// P95, not P99 — BenchmarkDotNet has no built-in P99 column (only fixed
+/// presets P0/25/50/67/80/85/90/95/100, with no factory for an arbitrary
+/// percentile), so P95 has always been the closest available stand-in here.
+/// A genuine P99 needs either a custom BenchmarkDotNet IColumn built against
+/// Statistics.Percentiles.Percentile(99) (untested here — verify it compiles
+/// against your installed BenchmarkDotNet version before relying on it), or,
+/// for a true per-individual-logging-call P99 (as opposed to a P99 of
+/// BenchmarkDotNet's own batched iteration times), recording individual call
+/// durations directly into a histogram such as HdrHistogram instead.
 /// </summary>
 [MemoryDiagnoser]
 [ThreadingDiagnoser]
@@ -94,12 +97,12 @@ public class P99LatencyBenchmark
                 .WithInvocationCount(4096)
                 .WithUnrollFactor(16));
 
-            // P95 was a stand-in for P99 (not one of BenchmarkDotNet's built-in
-            // percentile presets) — CreatePercentile(99) gives a genuine P99 of
-            // BenchmarkDotNet's own measured iteration-time distribution. Keep
-            // P95 too since it's a useful second data point, not a replacement.
+            // BenchmarkDotNet has no built-in P99 column — only fixed presets
+            // P0/P25/P50/P67/P80/P85/P90/P95/P100, no arbitrary-percentile
+            // factory method. P95 is the closest available preset and is used
+            // here as a documented stand-in, not a mislabel: see the class
+            // doc comment above for what a genuine P99 would require.
             AddColumn(StatisticColumn.P95);
-            AddColumn(StatisticColumn.CreatePercentile(99));
             AddColumn(StatisticColumn.Max);
             AddDiagnoser(MemoryDiagnoser.Default);
             AddDiagnoser(ThreadingDiagnoser.Default);
