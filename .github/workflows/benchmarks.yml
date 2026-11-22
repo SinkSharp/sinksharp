@@ -46,7 +46,20 @@ jobs:
 
       - name: Run benchmarks
         working-directory: benchmarks/SinkSharp.Benchmarks
-        run: dotnet run -c Release --no-build -- --filter ${{ inputs.filter }} --exporters json html
+        run: |
+          # `set -f` (noglob) is required here: this directory contains files
+          # named EndToEndDurabilityBenchmark.cs, QueueDepthBenchmark.cs, etc.
+          # Without it, bash expands the unquoted *EndToEndDurabilityBenchmark*
+          # pattern against those REAL filenames before dotnet ever sees it,
+          # silently turning --filter *EndToEndDurabilityBenchmark* ... into
+          # --filter EndToEndDurabilityBenchmark.cs ... — which matches zero
+          # BenchmarkDotNet benchmark IDs, so the run exits in ~2s having done
+          # nothing and the results folder stays empty. `set -f` keeps the
+          # asterisks literal so they reach dotnet as the intended glob
+          # patterns, while unquoted whitespace still splits them into
+          # separate --filter arguments (which BenchmarkDotNet expects).
+          set -f
+          dotnet run -c Release --no-build -- --filter ${{ inputs.filter }} --exporters json html
 
       # BenchmarkDotNet.Artifacts/results holds the per-benchmark .log, .csv,
       # .md and .html reports — upload them so the full output (including the
