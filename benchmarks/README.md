@@ -1,7 +1,12 @@
 # SinkSharp Benchmarks
 
 All benchmarks run with BenchmarkDotNet v0.14.0, .NET 9.0.20, Windows 11 X64 RyuJIT AVX2.
-68 benchmarks, zero failures. Comparison target: Serilog buffered file sink (async, equivalent configuration).
+68 benchmarks, zero failures. Comparison target: Serilog's plain buffered file sink
+(a fast, commonly-used Serilog configuration — no `Serilog.Sinks.Async` wrapper).
+`AsyncWrapperComparisonBenchmark` runs a separate comparison against Serilog *with*
+the `Serilog.Sinks.Async` wrapper, Serilog's own recommended configuration for a
+slow/non-batching sink — see that file for which claims hold up against each
+Serilog configuration.
 
 > **Reproducibility note:** Results from a non-isolated Windows machine. StdDev is wide on
 > some micro-benchmarks (async queue + thread scheduling noise). Ratios are directional

@@ -12,6 +12,10 @@
     <!-- Serilog: comparison baseline ONLY — not used in the SinkSharp library -->
     <PackageReference Include="Serilog" Version="4.4.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />  <!-- latest -->
+    <!-- Serilog's own recommended wrapper for slow/non-batching sinks — used only
+         in AsyncWrapperComparisonBenchmark.cs, to compare against this configuration
+         specifically rather than only the plain buffered-file baseline above. -->
+    <PackageReference Include="Serilog.Sinks.Async" Version="2.1.0" />  <!-- latest -->
   </ItemGroup>
   <ItemGroup>
     <!-- Only Core needed — NullSink and SlowSink are defined inline -->

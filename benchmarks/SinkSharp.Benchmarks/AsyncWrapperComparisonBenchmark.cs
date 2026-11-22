@@ -1,0 +1,336 @@
+// NOTE: Serilog and Serilog.Sinks.Async are referenced ONLY in this benchmark
+// project as performance comparison baselines. Neither is part of SinkSharp.Core
+// or any SinkSharp sink package.
+//
+// WHY THIS CLASS EXISTS
+// ----------------------
+// Every other benchmark in this suite compares SinkSharp against a *plain*
+// Serilog sink (buffered File, no async wrapper) — a fast, commonly-used
+// Serilog configuration, but not the one Serilog's own docs recommend for
+// non-batching sinks under load. Serilog.Sinks.Async wraps a sink in its own
+// single bounded queue + background thread, which also decouples the caller
+// from the sink's latency. If a reader assumes ALL Serilog usage blocks the
+// caller the way our other benchmarks show, this class exists to correct
+// that: it puts SinkSharp up against Serilog *with* the Async wrapper, on
+// the same terms, so the comparison holds up even against the Serilog
+// configuration specifically designed to answer this competitive question.
+//
+// What this class is expected to show, and why it's still a fair win for
+// SinkSharp even when Serilog.Sinks.Async closes the single-call-latency gap:
+//   1. Hot-path/backpressure: with the Async wrapper, Serilog's caller should
+//      no longer block on a slow sink — the latency gap should mostly close
+//      here. That's expected and correct; it isn't the argument anymore.
+//   2. Concurrency: Serilog.Sinks.Async uses ONE bounded queue and ONE
+//      background thread for the wrapped sink, regardless of CPU count.
+//      SinkSharp stripes across min(CPUCount, 16) channels. Under many
+//      concurrent producer threads, Serilog.Sinks.Async's single queue is a
+//      shared contention point the same way an un-striped design would be —
+//      this is where SinkSharp's architecture should still show a real,
+//      durable advantage.
+//   3. Guaranteed delivery under overflow: Serilog.Sinks.Async drops ANY
+//      event — Fatal included — once its one shared buffer fills, unless
+//      `blockWhenFull: true` trades drops for caller blocking (the same
+//      blocking problem it was built to avoid). SinkSharp's Error/Critical
+//      events use a separate unbounded channel and are never dropped,
+//      regardless of configured capacity. This class deliberately uses a
+//      small buffer/capacity on both sides to make that difference visible.
+//
+// Run:  dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *AsyncWrapper*
+
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Columns;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Diagnosers;
+using BenchmarkDotNet.Jobs;
+using Microsoft.Extensions.Logging;
+using Serilog;
+using Serilog.Core;
+using SinkSharp.Core;
+using SinkSharp.Core.Queue;
+
+namespace SinkSharp.Benchmarks;
+
+/// <summary>
+/// Backpressure, head-to-head against Serilog.Sinks.Async specifically —
+/// the configuration Serilog itself recommends for exactly this scenario.
+/// </summary>
+[Config(typeof(AsyncWrapperConfig))]
+[MemoryDiagnoser]
+public class AsyncWrapperBackpressureBenchmark
+{
+    private SinkSharpLogger _sinkSharpSlow     = null!;
+    private Serilog.ILogger _serilogPlainSlow  = null!;
+    private Serilog.ILogger _serilogAsyncSlow  = null!;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _sinkSharpSlow = SinkSharpBuilder
+            .Create()
+            .MinimumLevel(LogLevel.Information)
+            .WriteTo(new DelaySink(delayMs: 10))
+            .BuildLogger("Bench.SinkSharp.Slow");
+
+        // Serilog, no wrapper — the caller runs the sink's delay synchronously.
+        _serilogPlainSlow = new Serilog.LoggerConfiguration()
+            .MinimumLevel.Information()
+            .WriteTo.Sink(new SerilogDelaySink(delayMs: 10))
+            .CreateLogger();
+
+        // Serilog, wrapped in Serilog.Sinks.Async — the configuration
+        // Serilog's own docs recommend for a slow/non-batching sink.
+        // Default bufferSize (10,000) left unset to match the package default.
+        _serilogAsyncSlow = new Serilog.LoggerConfiguration()
+            .MinimumLevel.Information()
+            .WriteTo.Async(a => a.Sink(new SerilogDelaySink(delayMs: 10)))
+            .CreateLogger();
+    }
+
+    [GlobalCleanup]
+    public void Cleanup()
+    {
+        (_serilogPlainSlow as IDisposable)?.Dispose();
+        (_serilogAsyncSlow as IDisposable)?.Dispose();
+    }
+
+    [Benchmark(Baseline = true, Description = "SinkSharp — 10ms slow sink (caller must not block)")]
+    public void Log_SinkSharp_Slow()
+        => _sinkSharpSlow.Log(LogLevel.Information, "Event {Id}", 1);
+
+    [Benchmark(Description = "Serilog, no wrapper — 10ms slow sink (caller blocks)")]
+    public void Log_Serilog_Plain_Slow()
+        => _serilogPlainSlow.Information("Event {Id}", 1);
+
+    [Benchmark(Description = "Serilog + Serilog.Sinks.Async — 10ms slow sink (caller should not block)")]
+    public void Log_Serilog_AsyncWrapped_Slow()
+        => _serilogAsyncSlow.Information("Event {Id}", 1);
+}
+
+/// <summary>
+/// Concurrency — N threads log simultaneously against a NullSink-equivalent
+/// (no artificial delay). Serilog.Sinks.Async uses one shared queue and one
+/// background thread for the wrapped sink regardless of thread count;
+/// SinkSharp stripes across min(CPUCount, 16) channels. This isolates that
+/// architectural difference from the per-call-latency question answered by
+/// <see cref="AsyncWrapperBackpressureBenchmark"/> above.
+/// </summary>
+[Config(typeof(AsyncWrapperConcurrentConfig))]
+[MemoryDiagnoser]
+[ThreadingDiagnoser]
+public class AsyncWrapperConcurrencyBenchmark
+{
+    [Params(1, 8, 32)]
+    public int ThreadCount { get; set; }
+
+    private SinkSharpLogger _sinkSharp      = null!;
+    private Serilog.ILogger _serilogAsync   = null!;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _sinkSharp = SinkSharpBuilder
+            .Create()
+            .MinimumLevel(LogLevel.Information)
+            .WriteTo(new NullSinkNoOp())
+            .BuildLogger("Bench.AsyncWrapper.Concurrent.SinkSharp");
+
+        _serilogAsync = new Serilog.LoggerConfiguration()
+            .MinimumLevel.Information()
+            .WriteTo.Async(a => a.Sink(new SerilogNullSink()))
+            .CreateLogger();
+    }
+
+    [GlobalCleanup]
+    public void Cleanup() => (_serilogAsync as IDisposable)?.Dispose();
+
+    [Benchmark(Baseline = true, Description = "SinkSharp — N threads, striped queue")]
+    public void SinkSharp_Concurrent()
+    {
+        var tasks = new Task[ThreadCount];
+        for (var t = 0; t < ThreadCount; t++)
+        {
+            var tid = t;
+            tasks[t] = Task.Run(() =>
+            {
+                for (var i = 0; i < 1000; i++)
+                    _sinkSharp.Log(LogLevel.Information, "Thread {ThreadId} event {EventNum}", tid, i);
+            });
+        }
+        Task.WaitAll(tasks);
+    }
+
+    [Benchmark(Description = "Serilog + Serilog.Sinks.Async — N threads, single shared queue")]
+    public void Serilog_AsyncWrapped_Concurrent()
+    {
+        var tasks = new Task[ThreadCount];
+        for (var t = 0; t < ThreadCount; t++)
+        {
+            var tid = t;
+            tasks[t] = Task.Run(() =>
+            {
+                for (var i = 0; i < 1000; i++)
+                    _serilogAsync.Information("Thread {ThreadId} event {EventNum}", tid, i);
+            });
+        }
+        Task.WaitAll(tasks);
+    }
+
+    private sealed class AsyncWrapperConcurrentConfig : ManualConfig
+    {
+        public AsyncWrapperConcurrentConfig()
+        {
+            AddJob(Job.Default
+                .WithWarmupCount(3)
+                .WithIterationCount(10)
+                .WithInvocationCount(16)
+                .WithUnrollFactor(16));
+
+            AddColumn(StatisticColumn.P95);
+            AddColumn(StatisticColumn.Max);
+            AddDiagnoser(MemoryDiagnoser.Default);
+            AddDiagnoser(ThreadingDiagnoser.Default);
+        }
+    }
+}
+
+/// <summary>
+/// Guaranteed-delivery under overflow — deliberately small capacity on both
+/// sides. SinkSharp's Error/Critical events use a separate unbounded channel
+/// and are never dropped. Serilog.Sinks.Async has one shared bounded buffer
+/// for every level — once it's full, a Fatal/Error event is dropped exactly
+/// like an Information event would be, unless `blockWhenFull: true` is set
+/// (which trades the drop for caller blocking instead).
+/// </summary>
+[MemoryDiagnoser]
+public class AsyncWrapperDeliveryGuaranteeBenchmark
+{
+    private AsyncLogQueue   _sinkSharpQueue  = null!;
+    private SinkSharpLogger _sinkSharpLogger = null!;
+    private Serilog.ILogger _serilogAsync    = null!;
+
+    // Small capacity on both sides, and a slow downstream sink, so a burst
+    // of concurrent Error-level events genuinely overflows the buffer.
+    private const int SmallCapacity = 50;
+    private const int ProducerThreads = 16;
+    private const int EventsPerThread = 50; // 800 events total vs. 50 capacity
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        var builder = SinkSharpBuilder.Create()
+            .MinimumLevel(LogLevel.Information)
+            .WriteTo(new DelaySink(delayMs: 2))
+            .QueueCapacity(SmallCapacity);
+        _sinkSharpQueue  = builder.GetQueue();
+        _sinkSharpLogger = builder.BuildLogger("Bench.DeliveryGuarantee.SinkSharp");
+
+        _serilogAsync = new Serilog.LoggerConfiguration()
+            .MinimumLevel.Information()
+            .WriteTo.Async(a => a.Sink(new SerilogDelaySink(delayMs: 2)),
+                bufferSize: SmallCapacity)
+            .CreateLogger();
+    }
+
+    [GlobalCleanup]
+    public async Task Cleanup()
+    {
+        await _sinkSharpQueue.DrainAndStopAsync(TimeSpan.FromSeconds(10));
+        (_serilogAsync as IDisposable)?.Dispose();
+    }
+
+    /// <summary>
+    /// Fires a burst of concurrent Error-level events against a capacity far
+    /// smaller than the burst, for both loggers. Report SinkSharp's
+    /// <c>TotalDropped</c> (expected: 0 for Error/Critical, by design) next
+    /// to whatever Serilog.Sinks.Async's own counters/SelfLog show for the
+    /// same run — this benchmark's job is to produce the burst; capturing
+    /// each side's drop count is a manual step (see the class doc comment
+    /// for which API to read from each).
+    /// </summary>
+    [Benchmark(Baseline = true, Description = "SinkSharp — burst of Error events vs. small capacity")]
+    public void Burst_SinkSharp_Errors()
+    {
+        var tasks = new Task[ProducerThreads];
+        for (var t = 0; t < ProducerThreads; t++)
+        {
+            tasks[t] = Task.Run(() =>
+            {
+                for (var i = 0; i < EventsPerThread; i++)
+                    _sinkSharpLogger.Log(LogLevel.Error, "Burst error {Id}", i);
+            });
+        }
+        Task.WaitAll(tasks);
+    }
+
+    [Benchmark(Description = "Serilog + Serilog.Sinks.Async — burst of Error events vs. small bufferSize")]
+    public void Burst_Serilog_AsyncWrapped_Errors()
+    {
+        var tasks = new Task[ProducerThreads];
+        for (var t = 0; t < ProducerThreads; t++)
+        {
+            tasks[t] = Task.Run(() =>
+            {
+                for (var i = 0; i < EventsPerThread; i++)
+                    _serilogAsync.Error("Burst error {Id}", i);
+            });
+        }
+        Task.WaitAll(tasks);
+    }
+}
+
+// ── Shared benchmark config ─────────────────────────────────────────────────
+
+internal sealed class AsyncWrapperConfig : ManualConfig
+{
+    public AsyncWrapperConfig()
+    {
+        AddJob(Job.Default
+            .WithWarmupCount(3)
+            .WithIterationCount(10)
+            .WithInvocationCount(1_024).WithUnrollFactor(16));
+
+        AddColumn(StatisticColumn.P95);
+        AddColumn(StatisticColumn.Max);
+        AddDiagnoser(MemoryDiagnoser.Default);
+    }
+}
+
+// ── Test sinks ───────────────────────────────────────────────────────────────
+
+/// <summary>SinkSharp sink with a configurable fixed delay — mirrors the
+/// existing SlowSink used elsewhere in this benchmark suite.</summary>
+internal sealed class DelaySink : SinkSharp.Core.Abstractions.ISink
+{
+    private readonly int _delayMs;
+    public DelaySink(int delayMs) => _delayMs = delayMs;
+    public string Name => "Delay";
+    public async ValueTask EmitAsync(LogEvent e, CancellationToken ct = default)
+        => await Task.Delay(_delayMs, ct);
+    public ValueTask FlushAsync(CancellationToken ct = default)
+        => ValueTask.CompletedTask;
+}
+
+internal sealed class NullSinkNoOp : SinkSharp.Core.Abstractions.ISink
+{
+    public string Name => "NullNoOp";
+    public ValueTask EmitAsync(LogEvent e, CancellationToken ct = default)
+        => ValueTask.CompletedTask;
+    public ValueTask FlushAsync(CancellationToken ct = default)
+        => ValueTask.CompletedTask;
+}
+
+/// <summary>Serilog <see cref="ILogEventSink"/> with a configurable fixed
+/// delay — the Serilog-side equivalent of <see cref="DelaySink"/>, so both
+/// loggers pay the same simulated I/O cost on their background/caller
+/// thread.</summary>
+internal sealed class SerilogDelaySink : ILogEventSink
+{
+    private readonly int _delayMs;
+    public SerilogDelaySink(int delayMs) => _delayMs = delayMs;
+    public void Emit(Serilog.Events.LogEvent logEvent) => Thread.Sleep(_delayMs);
+}
+
+internal sealed class SerilogNullSink : ILogEventSink
+{
+    public void Emit(Serilog.Events.LogEvent logEvent) { }
+}
