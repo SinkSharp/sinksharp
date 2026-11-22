@@ -116,6 +116,24 @@ public class AsyncWrapperBackpressureBenchmark
 /// architectural difference from the per-call-latency question answered by
 /// <see cref="AsyncWrapperBackpressureBenchmark"/> above.
 /// </summary>
+/// <summary>
+/// IMPORTANT — read the drop counts in the console log before trusting any
+/// Mean/Max/Ratio column here. Both sides are bounded (SinkSharp: 50,000
+/// default capacity, now one undivided stripe; Serilog.Sinks.Async: 10,000
+/// default bufferSize) and both drop on overflow — SinkSharp's Info-level
+/// events use the same DropOldest-bounded path as everything except
+/// Error/Critical, so this benchmark's Information-level traffic is NOT
+/// covered by SinkSharp's never-drop guarantee either. On a 2-core CI runner
+/// under 32 producer threads hammering a NullSink, it is entirely possible
+/// for ONE side to finish "faster" simply because its single background
+/// drain thread fell behind and started silently discarding load that the
+/// other side's queue genuinely absorbed and delivered — a faster Mean in
+/// that case would reward less work done, not more throughput. [GlobalCleanup]
+/// now prints both sides' Enqueued/Processed/Dropped (SinkSharp via
+/// AsyncLogQueue's own counters; Serilog via the same CapturingAsyncMonitor
+/// used in AsyncWrapperDeliveryGuaranteeBenchmark) so that question can
+/// actually be answered from evidence instead of assumed from timing alone.
+/// </summary>
 [Config(typeof(AsyncWrapperConcurrentConfig))]
 [MemoryDiagnoser]
 [ThreadingDiagnoser]
@@ -124,26 +142,52 @@ public class AsyncWrapperConcurrencyBenchmark
     [Params(1, 8, 32)]
     public int ThreadCount { get; set; }
 
-    private SinkSharpLogger _sinkSharp      = null!;
-    private Serilog.ILogger _serilogAsync   = null!;
+    private AsyncLogQueue         _sinkSharpQueue = null!;
+    private SinkSharpLogger       _sinkSharp      = null!;
+    private Serilog.ILogger       _serilogAsync   = null!;
+    private CapturingAsyncMonitor _serilogMonitor = null!;
 
     [GlobalSetup]
     public void Setup()
     {
-        _sinkSharp = SinkSharpBuilder
+        var builder = SinkSharpBuilder
             .Create()
             .MinimumLevel(LogLevel.Information)
-            .WriteTo(new NullSinkNoOp())
-            .BuildLogger("Bench.AsyncWrapper.Concurrent.SinkSharp");
+            .WriteTo(new NullSinkNoOp());
+        _sinkSharpQueue = builder.GetQueue();
+        _sinkSharp      = builder.BuildLogger("Bench.AsyncWrapper.Concurrent.SinkSharp");
 
+        _serilogMonitor = new CapturingAsyncMonitor();
         _serilogAsync = new Serilog.LoggerConfiguration()
             .MinimumLevel.Information()
-            .WriteTo.Async(a => a.Sink(new SerilogNullSink()))
+            .WriteTo.Async(a => a.Sink(new SerilogNullSink()), monitor: _serilogMonitor)
             .CreateLogger();
     }
 
     [GlobalCleanup]
-    public void Cleanup() => (_serilogAsync as IDisposable)?.Dispose();
+    public async Task Cleanup()
+    {
+        // Drain SinkSharp fully before reading its counters, same reasoning
+        // as AsyncWrapperDeliveryGuaranteeBenchmark.Cleanup(). Dispose()
+        // likewise blocks until Serilog.Sinks.Async's background thread has
+        // finished draining, so both sides' numbers below are final counts
+        // for every invocation/iteration this ThreadCount case ran, not a
+        // snapshot mid-drain.
+        await _sinkSharpQueue.DrainAndStopAsync(TimeSpan.FromSeconds(30));
+        (_serilogAsync as IDisposable)?.Dispose();
+
+        var inspector = _serilogMonitor.Inspector;
+        Console.WriteLine();
+        Console.WriteLine($"╔══ CONCURRENCY DROP-COUNT SUMMARY — ThreadCount={ThreadCount,2} (all iterations combined) ══╗");
+        Console.WriteLine(
+            $"║  SinkSharp   Enqueued={_sinkSharpQueue.TotalEnqueued,8}  Processed={_sinkSharpQueue.TotalProcessed,8}  Dropped={_sinkSharpQueue.TotalDropped,7}");
+        Console.WriteLine(
+            $"║  Serilog     DroppedMessagesCount={(inspector?.DroppedMessagesCount ?? -1),8}  " +
+            $"Count={(inspector?.Count ?? -1),4}  BufferSize={(inspector?.BufferSize ?? -1),6}" +
+            (inspector is null ? "  (monitor never started)" : ""));
+        Console.WriteLine("╚═══════════════════════════════════════════════════════════════════════════════╝");
+        Console.WriteLine();
+    }
 
     [Benchmark(Baseline = true, Description = "SinkSharp — N threads, striped queue")]
     public void SinkSharp_Concurrent()
