@@ -46,6 +46,7 @@ using BenchmarkDotNet.Jobs;
 using Microsoft.Extensions.Logging;
 using Serilog;
 using Serilog.Core;
+using Serilog.Sinks.Async;
 using SinkSharp.Core;
 using SinkSharp.Core.Queue;
 
@@ -225,6 +226,16 @@ public class AsyncWrapperConcurrencyBenchmark
 /// instead of once for the whole run. No backlog can carry over between
 /// iterations, and the measured time covers only the burst's Task.WaitAll,
 /// not the drain.
+///
+/// Drop counts (2026-11-22): the original version of this class only
+/// produced the burst and left reading each side's drop count as a "manual
+/// step" in a comment. <see cref="Cleanup"/> now reads and prints both
+/// numbers itself: SinkSharp's <c>AsyncLogQueue.TotalDropped</c> directly,
+/// and Serilog.Sinks.Async's via a <see cref="CapturingAsyncMonitor"/>
+/// passed as the <c>monitor:</c> argument to <c>WriteTo.Async(...)</c> —
+/// that is the only way <c>Serilog.Async.IAsyncLogEventSinkInspector</c>
+/// (and its <c>DroppedMessagesCount</c>) is exposed at all; there is no
+/// other public API to read it from.
 /// </summary>
 [Config(typeof(DeliveryGuaranteeConfig))]
 [MemoryDiagnoser]
@@ -233,6 +244,7 @@ public class AsyncWrapperDeliveryGuaranteeBenchmark
     private AsyncLogQueue   _sinkSharpQueue  = null!;
     private SinkSharpLogger _sinkSharpLogger = null!;
     private Serilog.ILogger _serilogAsync    = null!;
+    private CapturingAsyncMonitor _serilogMonitor = null!;
 
     // Small capacity on both sides, and a slow downstream sink, so a burst
     // of concurrent Error-level events genuinely overflows the buffer.
@@ -250,10 +262,16 @@ public class AsyncWrapperDeliveryGuaranteeBenchmark
         _sinkSharpQueue  = builder.GetQueue();
         _sinkSharpLogger = builder.BuildLogger("Bench.DeliveryGuarantee.SinkSharp");
 
+        // The monitor is how Serilog.Sinks.Async's own buffer stats — including
+        // DroppedMessagesCount — are exposed at all: there is no other API to
+        // read them from. See the class doc comment below for why this is now
+        // wired up instead of being left as "read it yourself" in a comment.
+        _serilogMonitor = new CapturingAsyncMonitor();
         _serilogAsync = new Serilog.LoggerConfiguration()
             .MinimumLevel.Information()
             .WriteTo.Async(a => a.Sink(new SerilogDelaySink(delayMs: 2)),
-                bufferSize: SmallCapacity)
+                bufferSize: SmallCapacity,
+                monitor: _serilogMonitor)
             .CreateLogger();
     }
 
@@ -261,17 +279,38 @@ public class AsyncWrapperDeliveryGuaranteeBenchmark
     public async Task Cleanup()
     {
         await _sinkSharpQueue.DrainAndStopAsync(TimeSpan.FromSeconds(10));
+
+        // Dispose() blocks until Serilog.Sinks.Async's background thread has
+        // finished draining, so the inspector's counters are final by the
+        // time this returns — read them straight after, not before.
         (_serilogAsync as IDisposable)?.Dispose();
+
+        var inspector = _serilogMonitor.Inspector;
+        Console.WriteLine();
+        Console.WriteLine("╔══════════════════════════════════════════════════════════════════════════╗");
+        Console.WriteLine("║        DELIVERY-GUARANTEE SUMMARY — THIS CASE ONLY (burst = " +
+                           $"{ProducerThreads * EventsPerThread,4} events, capacity = {SmallCapacity,3})     ║");
+        Console.WriteLine("╠══════════════════════════════════════════════════════════════════════════╣");
+        Console.WriteLine(
+            $"║  SinkSharp   Enqueued={_sinkSharpQueue.TotalEnqueued,5}  Processed={_sinkSharpQueue.TotalProcessed,5}  " +
+            $"Dropped={_sinkSharpQueue.TotalDropped,4} (Error/Critical: never dropped by design)          ║");
+        Console.WriteLine(
+            $"║  Serilog     DroppedMessagesCount={(inspector?.DroppedMessagesCount ?? -1),5}  " +
+            $"Count={(inspector?.Count ?? -1),4}  BufferSize={(inspector?.BufferSize ?? -1),4}" +
+            (inspector is null ? "  (monitor never started — this run didn't log via Serilog)      ║" : "                                ║"));
+        Console.WriteLine("╚══════════════════════════════════════════════════════════════════════════╝");
+        Console.WriteLine();
     }
 
     /// <summary>
     /// Fires a burst of concurrent Error-level events against a capacity far
-    /// smaller than the burst, for both loggers. Report SinkSharp's
-    /// <c>TotalDropped</c> (expected: 0 for Error/Critical, by design) next
-    /// to whatever Serilog.Sinks.Async's own counters/SelfLog show for the
-    /// same run — this benchmark's job is to produce the burst; capturing
-    /// each side's drop count is a manual step (see the class doc comment
-    /// for which API to read from each).
+    /// smaller than the burst, for both loggers. <see cref="Cleanup"/> prints
+    /// SinkSharp's <c>TotalDropped</c> (expected: 0 for Error/Critical, by
+    /// design) next to Serilog.Sinks.Async's own
+    /// <c>IAsyncLogEventSinkInspector.DroppedMessagesCount</c> for the same
+    /// run — read both numbers from the console output, not from this
+    /// method's return value or BenchmarkDotNet's own Mean/Max columns, which
+    /// only measure how long the burst took to enqueue.
     /// </summary>
     [Benchmark(Baseline = true, Description = "SinkSharp — burst of Error events vs. small capacity")]
     public void Burst_SinkSharp_Errors()
@@ -341,6 +380,25 @@ internal sealed class DeliveryGuaranteeConfig : ManualConfig
         AddColumn(StatisticColumn.Max);
         AddDiagnoser(MemoryDiagnoser.Default);
     }
+}
+
+/// <summary>
+/// Minimal <see cref="IAsyncLogEventSinkMonitor"/> that just holds on to the
+/// <see cref="IAsyncLogEventSinkInspector"/> Serilog.Sinks.Async hands it, so
+/// <see cref="AsyncWrapperDeliveryGuaranteeBenchmark.Cleanup"/> can read
+/// <c>DroppedMessagesCount</c>/<c>Count</c>/<c>BufferSize</c> off it after
+/// the run. This is the only way those counters are exposed — there is no
+/// other public API on <c>ILogger</c> to get at them.
+/// </summary>
+internal sealed class CapturingAsyncMonitor : IAsyncLogEventSinkMonitor
+{
+    public IAsyncLogEventSinkInspector? Inspector { get; private set; }
+
+    public void StartMonitoring(IAsyncLogEventSinkInspector inspector) => Inspector = inspector;
+
+    // Intentionally a no-op: the inspector's counters stay readable after
+    // Dispose() drains the sink, which is when Cleanup() actually reads them.
+    public void StopMonitoring(IAsyncLogEventSinkInspector inspector) { }
 }
 
 // ── Test sinks ───────────────────────────────────────────────────────────────

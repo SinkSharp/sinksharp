@@ -187,8 +187,29 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     {
         _pipeline    = pipeline;
 
-        // One stripe per logical CPU — diminishing returns beyond 16
-        _stripeCount       = Math.Min(Environment.ProcessorCount, 16);
+        // One stripe per logical CPU — diminishing returns beyond 16.
+        //
+        // Below 3 cores, striping is worse than useless: 2 stripes means 2
+        // independent drain loops (plus a 3rd task for the Error/Critical
+        // channel) competing with every producer thread for the SAME 1-2
+        // cores that a single, unstriped drain loop would otherwise have
+        // mostly to itself. Confirmed via AsyncWrapperConcurrencyBenchmark on
+        // a 2-logical-core CI runner (2026-11-22): at ThreadCount=8/32,
+        // SinkSharp's 2-stripe queue was ~1.3-1.7x SLOWER than
+        // Serilog.Sinks.Async's single shared queue + single background
+        // thread doing the exact same NullSink-equivalent work — the extra
+        // drain-loop coordination (a second ReadAllAsync loop, a second set
+        // of atomic occupancy counters, the per-thread stripe-assignment
+        // bookkeeping in GetThreadStripe()) was pure overhead with zero
+        // parallelism payoff on hardware that can't actually run two drain
+        // loops concurrently anyway. Collapsing to a single stripe here
+        // removes that overhead on exactly the small-container/constrained-VM
+        // deployments this matters most for, without changing behavior at
+        // all on anything with 3+ cores, where striping earns its keep (see
+        // the Architecture reference's benchmark numbers at 4+ threads).
+        _stripeCount       = Environment.ProcessorCount <= 2
+            ? 1
+            : Math.Min(Environment.ProcessorCount, 16);
         var perStripe      = Math.Max(capacity / _stripeCount, 1_000);
         _perStripeCapacity = perStripe; // stored for drop detection in Enqueue()
 
