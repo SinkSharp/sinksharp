@@ -14,9 +14,16 @@ namespace SinkSharp.Core.Queue;
 ///   1 unbounded critical channel for Error/Critical (never dropped)
 ///   N background drainers (one per stripe) + 1 critical drainer
 ///
-/// Writers pick their stripe by Thread.CurrentThread.ManagedThreadId % N
-/// so hot producer threads each own a dedicated channel — zero contention
-/// between producers writing to different stripes.
+/// Each writer thread is assigned exactly one stripe, via round-robin on its
+/// first call (see GetThreadStripe()) and cached thereafter — one stripe per
+/// thread for the queue's lifetime. This is deliberate: a stripe's channel is
+/// drained by exactly one task, so pinning a thread to a single stripe is
+/// what gives SinkSharp its guarantee that one thread's own sequential log
+/// calls reach sinks in emission order. (A multi-stripe-per-thread design was
+/// tried to reduce capacity skew under bursts serviced by very few real
+/// threads; it broke that ordering guarantee and was reverted — see
+/// GetThreadStripe()'s own doc comment and the "Queue capacity &amp;
+/// backpressure" section of the README for how to size QueueCapacity instead.)
 ///
 /// Root cause of old bottleneck:
 ///   Single channel + single drainer = all N producers compete for
@@ -38,6 +45,60 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     private readonly int                  _stripeCount;
     private readonly int                      _perStripeCapacity; // fixed at construction
     private readonly CancellationTokenSource _cts = new();
+
+    // Stripe assignment (per queue instance).
+    //
+    // IMPORTANT — each thread must map to exactly ONE stripe for its entire
+    // lifetime against this queue instance. A single stripe's channel is
+    // consumed by exactly one drainer task, so FIFO order within that channel
+    // is the only thing that gives SinkSharp its implicit guarantee that one
+    // thread's own sequential log calls reach sinks in the order they were
+    // emitted. We tried spreading a single thread's writes across a small
+    // rotating/least-occupied WINDOW of several stripes to reduce worst-case
+    // concentration under heavy bursts — it measurably helped capacity
+    // utilization, but it broke that ordering guarantee: two stripes are
+    // drained by two independent, concurrently-running tasks with no
+    // cross-stripe ordering, so a thread's own Warning could legitimately
+    // reach a sink before its own earlier Information, depending on which
+    // drainer happened to run first. That surfaced as a real test failure
+    // (ConditionalEnricherTests — two sequential same-thread Log() calls
+    // arriving at a CaptureSink out of order), and it's a correctness property
+    // worth more than the capacity edge case: see the README's "Queue
+    // capacity & backpressure" section for how to size QueueCapacity instead.
+    //
+    // Hashing Thread.CurrentThread.ManagedThreadId % N (the original approach)
+    // already gives one-stripe-per-thread, but can skew badly: the .NET thread
+    // pool grows gradually and reuses worker threads, so several distinct
+    // threads can land on the same stripe purely by chance of their ID modulo
+    // stripe count. Round-robin assignment below keeps one-stripe-per-thread
+    // (preserving ordering) while fixing that collision skew: it can never
+    // hand the same stripe to two different threads until every other stripe
+    // has already been claimed once. Each thread's assignment for THIS queue
+    // instance is computed once (one Interlocked.Increment) and cached in a
+    // thread-local slot, so the steady-state cost after that first call is
+    // just a field read — the same as reading ManagedThreadId was.
+    private long _stripeRoundRobin = -1;
+    [ThreadStatic] private static AsyncLogQueue? _tlsStripeOwner;
+    [ThreadStatic] private static int _tlsStripeIdx;
+
+    /// <summary>
+    /// Returns this thread's assigned stripe index for THIS queue instance,
+    /// assigning one via round-robin on first use and caching it thereafter.
+    /// Deliberately one stripe per thread for the queue's lifetime — see the
+    /// comment above for why spreading a single thread across several stripes
+    /// was tried and reverted.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int GetThreadStripe()
+    {
+        if (ReferenceEquals(_tlsStripeOwner, this))
+            return _tlsStripeIdx;
+
+        var idx = (int)(Interlocked.Increment(ref _stripeRoundRobin) % _stripeCount);
+        _tlsStripeOwner = this;
+        _tlsStripeIdx   = idx;
+        return idx;
+    }
 
     // Lifecycle state machine (C3 fix — coordinated shutdown).
     // Producers read this before writing; DrainAndStopAsync transitions through the states.
@@ -90,7 +151,14 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     public long TotalEnqueued  => Interlocked.Read(ref _totalEnqueued);
     /// <summary>Total events successfully processed through all sinks.</summary>
     public long TotalProcessed => Interlocked.Read(ref _totalProcessed);
-    /// <summary>Total events dropped due to bounded-queue overflow.</summary>
+    /// <summary>
+    /// Total Info/Debug/Warn events dropped due to bounded-queue overflow.
+    /// Error/Critical events are never counted here — they use a separate
+    /// unbounded channel and are never dropped. A nonzero, growing value here
+    /// means <c>QueueCapacity</c> is too tight for your actual peak burst —
+    /// see <see cref="SinkSharpBuilder.QueueCapacity"/>. Wire this into your
+    /// monitoring in production rather than discovering drops after the fact.
+    /// </summary>
     public long TotalDropped   => Interlocked.Read(ref _totalDropped);
     /// <summary>Events currently waiting in the queue.</summary>
     public int  PendingCount
@@ -174,7 +242,9 @@ public sealed class AsyncLogQueue : IAsyncDisposable
 
     /// <summary>
     /// Enqueue a log event. ~150ns. Never blocks. Never throws.
-    /// Thread picks stripe by ManagedThreadId — hot threads stay on same stripe.
+    /// Each thread is assigned exactly one stripe on its first call to this
+    /// queue instance (see GetThreadStripe()) and reuses it thereafter — this
+    /// preserves emission order for that thread's own log calls.
     /// Error/Critical → unbounded critical channel, never dropped.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -199,8 +269,8 @@ public sealed class AsyncLogQueue : IAsyncDisposable
             return;
         }
 
-        // Stripe by thread ID — deterministic, no extra allocation.
-        var stripeIdx = Thread.CurrentThread.ManagedThreadId % _stripeCount;
+        // This thread's one assigned stripe — see GetThreadStripe().
+        var stripeIdx = GetThreadStripe();
         var stripe    = _stripes[stripeIdx];
 
         // C1 fix: DropOldest drop detection via atomic per-stripe occupancy counter.
@@ -390,11 +460,40 @@ public sealed class AsyncLogQueue : IAsyncDisposable
                 // rescueQ inside the OCE handler, which is the only path where
                 // the rescue queue needs to be in sync.
                 var batchCount = batch.Count;
-                foreach (var ev in batch)
+                var dispatched = 0;
+                try
                 {
-                    await _pipeline.ProcessAsync(ev, ct);
-                    Interlocked.Increment(ref _totalProcessed);
-                    if (stripeIdx >= 0) Interlocked.Increment(ref _stripeProcessed[stripeIdx]);
+                    foreach (var ev in batch)
+                    {
+                        await _pipeline.ProcessAsync(ev, ct);
+
+                        // Count this item as dispatched only AFTER it fully completes —
+                        // not before awaiting it. If cancellation aborts THIS event's own
+                        // ProcessAsync call (the item currently in flight when shutdown hits),
+                        // it must NOT be counted here: it never finished, so it has to stay in
+                        // `batch` and be retried by the OCE handler below, or it would be lost
+                        // outright. Only events that fully completed before the one that threw
+                        // are excluded from that replay — that's what stops an already-finished
+                        // fast sink (e.g. console) from firing a second time for THOSE events,
+                        // without ever dropping the event that was genuinely still in progress.
+                        dispatched++;
+                        Interlocked.Increment(ref _totalProcessed);
+                        if (stripeIdx >= 0) Interlocked.Increment(ref _stripeProcessed[stripeIdx]);
+                    }
+                }
+                catch
+                {
+                    // Sync the rescue queue for everything that fully completed, then drop
+                    // just those entries from `batch` — the item that was still in flight (and
+                    // everything after it) stays in `batch` and in rescueQ, so the outer OCE
+                    // handler below retries it with CancellationToken.None and still delivers it.
+                    for (var i = 0; i < dispatched; i++)
+                    {
+                        rescueQ.TryDequeue(out _);
+                        if (stripeIdx >= 0) Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
+                    }
+                    batch.RemoveRange(0, dispatched);
+                    throw;
                 }
 
                 // IMPORTANT: clear batch BEFORE the rescue dequeue loop.

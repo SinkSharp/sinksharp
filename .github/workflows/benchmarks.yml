@@ -1,0 +1,62 @@
+name: Benchmarks (manual)
+
+# Manual-only. No `push` or `pull_request` trigger on purpose — this suite
+# takes ~15-20 minutes for the full run and exists for deliberate capacity
+# testing on demand (e.g. before a release, or when validating a change to
+# AsyncLogQueue's stripe/capacity behavior), not for every commit.
+#
+# Run it from the GitHub UI: Actions tab -> "Benchmarks (manual)" -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      filter:
+        description: >
+          BenchmarkDotNet --filter glob. Default runs only the three
+          benchmarks that matter for production sizing (correctness-under-load,
+          drop/capacity behavior, raw throughput) rather than the full 68-case
+          suite. Pass '*' to run everything, including the micro-benchmarks
+          (HotPath, AllocationElimination, P99Latency, etc).
+        required: false
+        default: '*EndToEndDurabilityBenchmark* *QueueDepthBenchmark* *SustainedThroughputBenchmark*'
+
+jobs:
+  benchmark:
+    name: Run SinkSharp benchmarks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Restore
+        run: dotnet restore SinkSharp.sln
+
+      - name: Build
+        run: dotnet build SinkSharp.sln -c Release --no-restore
+
+      # Gate benchmarking on correctness first — a benchmark number from a
+      # build that fails its own tests isn't worth trusting.
+      - name: Test
+        run: dotnet test SinkSharp.sln -c Release --no-build --output normal
+
+      - name: Run benchmarks
+        working-directory: benchmarks/SinkSharp.Benchmarks
+        run: dotnet run -c Release --no-build -- --filter ${{ inputs.filter }} --exporters json html
+
+      # BenchmarkDotNet.Artifacts/results holds the per-benchmark .log, .csv,
+      # .md and .html reports — upload them so the full output (including the
+      # E2E VERIFICATION SUMMARY boxes and per-iteration [QueueDepth] lines)
+      # is downloadable from the run page, not just whatever fits in the
+      # truncated console log view.
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results
+          path: benchmarks/SinkSharp.Benchmarks/BenchmarkDotNet.Artifacts/results/**
+          if-no-files-found: warn

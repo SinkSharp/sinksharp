@@ -53,7 +53,24 @@ public class QueueDepthBenchmark
     public int SinkDelayMs { get; set; }
 
     private const int EventsPerProducer = 500;    // 2000 was too slow with delayed sink
-    private const int QueueCapacity     = 10_000; // small — makes drops visible
+
+    // Deliberately smaller than the default (50,000) so SinkDelayMs=5's genuine
+    // backpressure (drain rate < enqueue rate, sustained over time) still fills
+    // the queue and triggers real drops — that's the scenario this benchmark
+    // exists to validate.
+    //
+    // Must still clear the largest Producers × EventsPerProducer burst
+    // (32 × 500 = 16,000) with real headroom at SinkDelayMs=0 (NullSink drains
+    // essentially instantly, so that case is documented as "no drop expected").
+    // The previous value here (10,000) was below that burst size — on a
+    // 16-stripe machine the queue's own per-stripe capacity floor (1,000/stripe,
+    // see AsyncLogQueue's constructor) happened to round it up to exactly
+    // 16,000, leaving zero headroom and causing spurious drops at Producers=32
+    // even with a NullSink, purely from imperfect load distribution across
+    // stripes — not the intentional SinkDelayMs=5 backpressure this benchmark
+    // is meant to exercise. 2x the largest burst gives real margin regardless
+    // of stripe count.
+    private const int QueueCapacity = 32_000;
 
     // ── Observables — read in [IterationCleanup] ───────────────────────────
     //
@@ -86,6 +103,35 @@ public class QueueDepthBenchmark
 
     private SinkSharpLogger   _logger = null!;
     private AsyncLogQueue     _queue  = null!;
+
+    [GlobalSetup]
+    public void GlobalSetup()
+    {
+        // Pre-warm the process-wide ThreadPool before any iteration runs.
+        //
+        // Without this, the first few [IterationSetup]/[Benchmark] cycles can
+        // start with far fewer worker threads than Producers (32): the pool
+        // grows gradually under starvation (roughly one new thread per
+        // ~500ms), while this benchmark's burst completes in single-digit
+        // milliseconds for SinkDelayMs=0. When that happens, a handful of
+        // real OS threads end up running most of the 32 logical Task.Run()
+        // producers sequentially — and since each thread is pinned to one
+        // stripe for its lifetime (AsyncLogQueue.GetThreadStripe(), by
+        // design, to preserve per-thread log ordering), those few threads
+        // can overflow their stripes' capacity even though the queue's total
+        // capacity has real headroom. That shows up as spurious drops at
+        // Producers=32, SinkDelayMs=0 that shrink to zero over the first few
+        // iterations purely because the pool happens to warm up as the run
+        // progresses — not because anything about the queue changed. This is
+        // a benchmark-harness artifact, not a correctness issue (nothing is
+        // ever lost or double-counted either way — see the assertions in
+        // IterationCleanup), but it makes the "no drop expected" comment on
+        // SinkDelayMs=0 iteration-order-dependent instead of reliably true.
+        //
+        // Ensuring at least as many pool threads as the largest Producers
+        // value exist before the first iteration removes that dependency.
+        ThreadPool.SetMinThreads(32, 32);
+    }
 
     [IterationSetup]
     public void IterSetup()

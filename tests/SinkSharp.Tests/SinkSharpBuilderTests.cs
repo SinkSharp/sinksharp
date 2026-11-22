@@ -10,6 +10,7 @@ namespace SinkSharp.Tests;
 /// <summary>
 /// Tests for SinkSharpBuilder — configuration, level resolution, sink pipeline.
 /// </summary>
+[Collection("GlobalLevel")]
 public sealed class SinkSharpBuilderTests : IDisposable
 {
     public SinkSharpBuilderTests()

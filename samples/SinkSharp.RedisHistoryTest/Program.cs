@@ -18,8 +18,8 @@ builder.Services.AddSinkSharp(o => o
 // Pub/Sub backplane (live) + Streams (history)
 builder.Services.AddSinkSharpDashboardRedis(dashSink,
     signalR => signalR.AddStackExchangeRedis(redis, o =>
-        o.Configuration.ChannelPrefix = StackExchange.Redis.RedisChannel.Literal("SinkSharpTest")),
-    streams => { streams.ConnectionString = redis; streams.RetentionDays = 7; });
+        o.Configuration.ChannelPrefix = StackExchange.Redis.RedisChannel.Literal("SinkSharpTest")));
+    //,    streams => { streams.ConnectionString = redis; streams.RetentionDays = 7; });
 
 var app = builder.Build();
 app.UseSinkSharp();

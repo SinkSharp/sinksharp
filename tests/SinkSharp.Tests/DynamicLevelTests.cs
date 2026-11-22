@@ -7,6 +7,7 @@ using Xunit;
 namespace SinkSharp.Tests;
 
 /// <summary>Tests for dynamic minimum level at runtime — #11.</summary>
+[Collection("GlobalLevel")]
 public sealed class DynamicLevelTests : IDisposable
 {
     public DynamicLevelTests()
