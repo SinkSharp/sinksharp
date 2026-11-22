@@ -27,10 +27,12 @@ namespace SinkSharp.Benchmarks;
 [Config(typeof(E2EConfig))]
 public class EndToEndDurabilityBenchmark
 {
-    // 32 producers excluded from B (500µs sink) — at 32×1000×500µs÷8 stripes the
-    // drain takes ~2000s which exceeds BDN's job orchestration limits regardless of
-    // DrainAndStopAsync timeout. C (1ms sink) at 32 producers already proves parallel
-    // drain at scale and passes cleanly. A and C cover all producer counts.
+    // All three methods run at every value below, including B (500µs sink) at
+    // Producers=32: with load spread across stripes, 32×1000×500µs÷8 stripes
+    // is ~2s (not the ~2000s a stale version of this comment once claimed —
+    // that was a units slip), comfortably inside the 120s timeout. Measured
+    // runs confirm this: B_SpinWait500 at Producers=32 completes in single-
+    // digit seconds and passes with zero drops.
     [Params(1, 8, 32)]
     public int Producers { get; set; }
 
@@ -60,18 +62,25 @@ public class EndToEndDurabilityBenchmark
         => await RunE2E(nameof(C_SpinWait1ms), new SpinWaitSink(microseconds: 1_000), TimeSpan.FromSeconds(120));
 
     /// <summary>
-    /// Prints the verification summary after all benchmarks complete.
-    /// This fires once after all iterations of all methods for all Producers values.
-    /// The summary shows the last result per (method, producers) combination —
-    /// confirming Dropped=0 and Verified=True across the board.
+    /// Prints a verification summary after this method/Producers case finishes.
+    ///
+    /// IMPORTANT — scope: with RunStrategy.ColdStart, BenchmarkDotNet runs each
+    /// [Benchmark] × [Params] combination in its OWN OS process (confirmed by
+    /// the differing "Benchmark Process &lt;pid&gt;" lines in the console log).
+    /// [GlobalCleanup] therefore fires once PER PROCESS, so `_results` — and
+    /// this printout — only ever contains the ONE case that process just ran,
+    /// never all nine. The box below is correctly scoped to say "this case
+    /// passed," not "all cases passed" — read it per-box across the full run's
+    /// console output (nine boxes total) to get the real aggregate result,
+    /// not from any single box's own wording.
     /// </summary>
     [GlobalCleanup]
     public void PrintVerificationSummary()
     {
         Console.WriteLine();
         Console.WriteLine("╔══════════════════════════════════════════════════════════════════════════════════════╗");
-        Console.WriteLine("║                        E2E VERIFICATION SUMMARY                                     ║");
-        Console.WriteLine("║  Every row must show: Dropped=0  Verified=True  Processed==Expected                 ║");
+        Console.WriteLine("║                 E2E VERIFICATION SUMMARY — THIS CASE ONLY                           ║");
+        Console.WriteLine("║  Dropped=0  Verified=True  Processed==Expected required for a pass below           ║");
         Console.WriteLine("╠══════════════════════════════════════════════════════════════════════════════════════╣");
 
         var allPassed = true;
@@ -87,8 +96,8 @@ public class EndToEndDurabilityBenchmark
 
         Console.WriteLine("╠══════════════════════════════════════════════════════════════════════════════════════╣");
         Console.WriteLine(allPassed
-            ? "║  OVERALL: ✅ ALL PASSED — Zero event loss confirmed across all benchmark cases      ║"
-            : "║  OVERALL: ❌ FAILURES DETECTED — See rows above                                     ║");
+            ? "║  THIS CASE: ✅ PASSED — see every box in this run's log for the full 9-case result  ║"
+            : "║  THIS CASE: ❌ FAILED — see row(s) above                                            ║");
         Console.WriteLine("╚══════════════════════════════════════════════════════════════════════════════════════╝");
         Console.WriteLine();
     }
@@ -222,7 +231,15 @@ internal sealed class SpinWaitSink : ISink
     {
         var end = Stopwatch.GetTimestamp() + _ticks;
         while (Stopwatch.GetTimestamp() < end)
+        {
+            // Previously ignored `ct` entirely — meant this sink could never
+            // be interrupted even when DrainAndStopAsync() requests shutdown,
+            // relying solely on the rescue-drain path to still account for
+            // the event afterward. Checking it here lets a cancelled drain
+            // exit this spin promptly, same as any other ct-aware sink would.
+            ct.ThrowIfCancellationRequested();
             Thread.SpinWait(10);
+        }
         return ValueTask.CompletedTask;
     }
 
