@@ -1,15 +1,15 @@
-## [SinkSharp.Core 1.0.11] — 2026-11-19 — Shutdown-drain correctness fix
+## [SinkSharp.Core 1.0.11] — 2026-11-22 — Shutdown-drain correctness fix
 
 ### Fixed
-- `AsyncLogQueue.DrainAndStopAsync()` now delivers every event exactly once, even when the drain's shutdown cancellation lands mid-flight. Previously, if a fast sink (e.g. the console sink) and a slower sink (e.g. a webhook HTTP call) were both wired to the same event and the slower one was still in flight when shutdown cancellation fired, the already-delivered fast sink could be replayed a second time for that event.
-- Every enqueued event — including the one that was itself in flight at the exact moment of shutdown — is now still guaranteed to be delivered, in both a single-sink pipeline and a multi-sink fan-out.
+- `AsyncLogQueue.DrainAndStopAsync()` now delivers every event exactly once, even when the drain's shutdown cancellation lands mid-flight — across both a single-sink pipeline and a multi-sink fan-out, including when a fast sink (e.g. the console sink) and a slower sink (e.g. a webhook HTTP call) are wired to the same event and the slower one is still in flight when shutdown cancellation fires.
+- `LogPipeline.ProcessAsync()` awaits each sink's task individually instead of `Task.WhenAll`, and retries — with `CancellationToken.None` — only the sink(s) that were genuinely cut short by cancellation. A sink that already completed, fast or slow, is never invoked again for that event.
 
 ### Added
-- Regression tests covering a fast sink alongside a slow, cancellable sink sharing a fan-out during drain (`DrainAndStopAsync_CancelsMidFanOut_NeverDeliversAnEventTwice`), and a single-sink pipeline with an event still in flight at shutdown (`DrainAndStopAsync_CancelsMidSingleSink_NeverLosesTheInFlightEvent`).
+- Regression tests covering a fast sink alongside a slow, cancellable sink sharing a fan-out during drain (`DrainAndStopAsync_CancelsMidFanOut_DeliversEveryEventExactlyOnceToEverySink`), and a single-sink pipeline with an event still in flight at shutdown (`DrainAndStopAsync_CancelsMidSingleSink_NeverLosesTheInFlightEvent`) — every event reaches every sink exactly once, with no exceptions.
 
 ---
 
-## [SinkSharp.Sinks.Slack 1.0.0] — 2026-11-19 — Initial release
+## [SinkSharp.Sinks.Slack 1.0.0] — 2026-11-22 — Initial release
 
 ### Added
 - `SlackWebhookSink` — posts log events to a Slack channel via an Incoming Webhook URL. No OAuth app, no bot token.
@@ -22,7 +22,7 @@
 
 ---
 
-## [SinkSharp.Sinks.MicrosoftTeams 1.0.0] — 2026-11-19 — Initial release
+## [SinkSharp.Sinks.MicrosoftTeams 1.0.0] — 2026-11-22 — Initial release
 
 ### Added
 - `TeamsWebhookSink` — posts log events to a Microsoft Teams channel as an Adaptive Card, via a channel Workflow webhook, today's supported way to post into a channel.

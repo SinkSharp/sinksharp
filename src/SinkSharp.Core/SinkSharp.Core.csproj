@@ -16,9 +16,9 @@
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
 v1.0.11 — Shutdown-drain correctness fix
-• Fixed: AsyncLogQueue.DrainAndStopAsync() could replay an already-fanned-out event when a slower sink (e.g. a webhook HTTP call) was still in flight at shutdown and a faster sink in the same fan-out had already delivered it — a faster sink no longer fires twice for an event that fully completed before shutdown cancellation hit
-• Guarantees every enqueued event is still delivered exactly once, including the one event that was itself in flight at the moment of shutdown — covers both a single-sink pipeline (the in-flight event is retried, never dropped) and a multi-sink fan-out (already-completed sinks for earlier events are never replayed)
-• Added: regression tests covering a fast + slow/cancellable sink pair sharing a fan-out, and a single-sink pipeline with an in-flight event, both during DrainAndStopAsync
+• Fixed: AsyncLogQueue.DrainAndStopAsync() now delivers every event exactly once, even when shutdown cancellation lands mid-flight — covers both a single-sink pipeline and a multi-sink fan-out, including when a fast sink (e.g. Console) and a slower sink (e.g. a webhook HTTP call) are wired to the same event and the slower one is still in flight when cancellation fires
+• LogPipeline.ProcessAsync now awaits each sink's task individually (not Task.WhenAll) and retries, with CancellationToken.None, only the specific sink(s) that were genuinely cut short — never a sink that already completed, fast or slow
+• Added: regression tests covering a fast + slow/cancellable sink pair sharing a fan-out, and a single-sink pipeline with an in-flight event, both during DrainAndStopAsync — every event reaches every sink exactly once, with no exceptions
 • All existing functionality unchanged — safe to upgrade from 1.0.10
 
 v1.0.10 — Dependency updates

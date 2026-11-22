@@ -14,8 +14,8 @@
 |---|---|---|---|
 | Hot path no enrichers | 843 ns | 2,672 ns | **3.2× faster** |
 | Hot path all enrichers | 795 ns | 2,672 ns | **3.0× faster** |
+| Mean mixed load | 1.33 µs | 2.82 µs | **2.1× faster** |
 | P95 mixed load | 1.82 µs | 3.70 µs | **2.0× lower tail** |
-| P99 mixed load | 1.33 µs mean | 2.82 µs mean | **2.1× faster** |
 | Allocation 0 props | 80 B | 161 B | **50% less** |
 | Allocation 3 props | 341 B | 473 B | **28% less** |
 | Lock contentions @ 4 threads | ~0 | 1,575 | **Near-zero** |
@@ -215,6 +215,34 @@ SinkSharp pipeline
 - Object pooling — LogEvent objects reused across calls, reducing GC pressure
 - MessageTemplate cached after first parse — zero repeated parsing cost
 - Sampler runs inside `IsEnabled()` — dropped events cost nothing (no allocation)
+
+### Queue capacity & backpressure
+
+`QueueCapacity` (default 50,000) bounds the Info/Debug/Warn channel. **Error and
+Critical events bypass it entirely** — they use a separate unbounded channel and
+are never dropped, no matter how full the rest of the queue gets.
+
+That capacity is split across internal stripes (one per CPU core, up to 16) so
+producer threads never contend on a single channel. Each stripe has a floor of
+1,000 events, so a small configured `QueueCapacity` on a high-core-count machine
+can end up with more total capacity than you asked for (e.g. `QueueCapacity(500)`
+on 16 cores still allocates 16,000 — 1,000 × 16 stripes). Under a sustained burst
+from many concurrent threads, load across those stripes won't be perfectly even
+either — so a `QueueCapacity` sized exactly at your expected peak burst can drop
+more Info/Debug/Warn events during that burst than the raw number suggests. Size
+it with real headroom instead — 2-5x your expected peak, not the exact figure.
+
+```csharp
+.QueueCapacity(250_000)   // sized well above expected peak burst, not at it
+```
+
+Dropped events always increment `TotalDropped` — nothing is lost silently or
+double-counted. Wire it into your monitoring so a too-tight capacity shows up as
+a metric in production, not a surprise:
+
+```csharp
+var dropped = sinkSharpQueue.TotalDropped; // expose via your health check / metrics sink
+```
 
 ---
 

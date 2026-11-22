@@ -147,22 +147,23 @@ public sealed class AsyncLogQueueTests
     // ── Drain-cancellation race — no duplicate sink delivery ───────────────────
 
     [Fact]
-    public async Task DrainAndStopAsync_CancelsMidFanOut_DeliversEveryEventAndNeverDuplicatesAnAlreadyCompletedOne()
+    public async Task DrainAndStopAsync_CancelsMidFanOut_DeliversEveryEventExactlyOnceToEverySink()
     {
         // Regression test for a race where a fast sink (e.g. Console) and a slow
         // sink (e.g. a webhook HTTP call) are fanned out together for the same
         // event: if DrainAndStopAsync's cancellation fires while the slow sink is
-        // still in flight, the fast sink has already run — but the batch item
-        // wasn't marked "dispatched" yet, so the drain's cancellation handler used
-        // to replay the whole batch from scratch, firing the fast sink a second
-        // time for events it had already delivered.
+        // still in flight, the fast sink has already run synchronously the moment
+        // its EmitAsync was called — before any await.
         //
-        // The one event that was genuinely in flight when cancellation landed is the
-        // single accepted exception: its fast-sink delivery may already have
-        // succeeded before the slow sink's call was cut short, and it gets retried
-        // (with CancellationToken.None, so the retry isn't itself cancelled) to
-        // guarantee it is never lost — which can deliver it to the fast sink twice.
-        // No *other*, already-fully-completed event may ever be duplicated.
+        // An earlier draft of this fix awaited the whole fan-out together
+        // via Task.WhenAll, so the slow sink's cancellation aborted the WHOLE event,
+        // which the drain's cancellation handler then replayed from scratch — firing
+        // the already-completed fast sink a SECOND time for that one event. That gap
+        // is what this test now closes: LogPipeline.ProcessAsync awaits each sink's
+        // task individually and only retries the sink(s) that were genuinely cut
+        // short by cancellation, never one that already completed. Every event must
+        // now reach every sink EXACTLY once — no exceptions, not even the one
+        // straddling the cancellation boundary.
         var delivered = new System.Collections.Concurrent.ConcurrentBag<string>();
         var fastSink  = new RecordingSink(delivered);
         var slowSink  = new SlowCancellableSink(delayMs: 500);
@@ -180,16 +181,14 @@ public sealed class AsyncLogQueueTests
 
         var counts = delivered.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
 
-        // Nothing may be lost — every enqueued event is delivered at least once.
+        // Nothing may be lost — every enqueued event is delivered.
         counts.Keys.Should().BeEquivalentTo(["evt-0", "evt-1", "evt-2"],
             "every enqueued event must still be delivered, even the one in flight at shutdown");
 
-        // At most one event — the one straddling the cancellation — may be duplicated.
-        counts.Values.Count(c => c > 1).Should().BeLessThanOrEqualTo(1,
-            "only the single event that was genuinely in flight when cancellation landed " +
-            "may reach the fast sink twice; every other event must be delivered exactly once");
-        counts.Values.Should().OnlyContain(c => c == 1 || c == 2,
-            "no event should ever reach the fast sink three or more times");
+        // And nothing may be duplicated — not even the event straddling cancellation.
+        counts.Values.Should().OnlyContain(c => c == 1,
+            "every event must reach the fast sink exactly once, including the one that was " +
+            "genuinely in flight on the slow sink when DrainAndStopAsync's cancellation fired");
     }
 
     private sealed class RecordingSink(System.Collections.Concurrent.ConcurrentBag<string> messages) : ISink

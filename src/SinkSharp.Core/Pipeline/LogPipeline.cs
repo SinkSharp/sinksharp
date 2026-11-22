@@ -125,8 +125,24 @@ public sealed class LogPipeline
                     // Allocate task array from the pool per-invocation — NOT a shared field.
                     // Sharing a Task[] across concurrent drainer stripes would cause one drainer
                     // to overwrite another's slots, leading to wrong awaits and pool-use-after-free.
-                    var rentedTasks = System.Buffers.ArrayPool<Task>.Shared.Rent(_sinks.Count);
-                    var taskCount = 0;
+                    //
+                    // Per-sink cancellation tracking (closes a real duplicate-delivery gap found
+                    // during pre-release hardening): an earlier draft of this fix awaited every
+                    // fired sink task together via Task.WhenAll and let a single
+                    // OperationCanceledException from a still-slow sink (e.g. a webhook HTTP
+                    // call) abort the WHOLE event, which the caller
+                    // (AsyncLogQueue.DrainAsync) then retried from scratch with CancellationToken.None.
+                    // A fast sink (e.g. the console sink) already runs synchronously the moment its
+                    // EmitAsync is CALLED — before any await — so it had already fired once by the
+                    // time cancellation hit the slow sink, and the scratch retry fired it a SECOND
+                    // time. Awaiting each sink's task individually here means a cancelled slow sink
+                    // no longer drags an already-completed fast sink into the retry: only the sink
+                    // indices that genuinely did not finish are collected into `pendingRetry` and
+                    // re-invoked below with CancellationToken.None — never the ones that already ran.
+                    var rentedTasks     = System.Buffers.ArrayPool<Task>.Shared.Rent(_sinks.Count);
+                    var rentedSinkIndex = System.Buffers.ArrayPool<int>.Shared.Rent(_sinks.Count);
+                    var taskCount       = 0;
+                    List<int>? pendingRetry = null;
                     try
                     {
                         for (var i = 0; i < _sinks.Count; i++)
@@ -134,29 +150,50 @@ public sealed class LogPipeline
                             if (!Passes(logEvent.Level, _sinkLevels[i])) continue;
                             try
                             {
-                                rentedTasks[taskCount++] = _sinks[i].EmitAsync(logEvent, ct).AsTask();
+                                rentedSinkIndex[taskCount] = i;
+                                rentedTasks[taskCount++]   = _sinks[i].EmitAsync(logEvent, ct).AsTask();
                             }
-                            catch (OperationCanceledException) { throw; }
+                            catch (OperationCanceledException)
+                            {
+                                // Cancelled before EmitAsync even returned a task — it never ran.
+                                // Record it for retry and keep firing the REST of the sinks instead
+                                // of aborting the whole fan-out (the old `throw;` here meant sinks
+                                // later in the list never got a chance to fire at all).
+                                (pendingRetry ??= new()).Add(i);
+                            }
                             catch (Exception ex) { OnSinkFailure(_sinks[i], ex); }
                         }
 
-                        if (taskCount == 1)
+                        // Await each fired task individually — not Task.WhenAll — so one sink's
+                        // cancellation doesn't prevent us from recording that OTHER sinks already
+                        // completed. All tasks were already started above, so this sequencing only
+                        // affects the order we observe completions in, not how concurrently they run.
+                        for (var t = 0; t < taskCount; t++)
                         {
-                            try   { await rentedTasks[0]; }
-                            catch (OperationCanceledException) { throw; }
-                            catch (Exception ex) { OnSinkFailure(null, ex); }
-                        }
-                        else if (taskCount > 1)
-                        {
-                            // WhenAll on the exact slice we filled — no stale slots from prior calls.
-                            try   { await Task.WhenAll(rentedTasks[..taskCount]); }
-                            catch (OperationCanceledException) { throw; }
-                            catch (AggregateException aex)
+                            try
                             {
-                                foreach (var inner in aex.InnerExceptions)
-                                    OnSinkFailure(null, inner);
+                                await rentedTasks[t];
                             }
-                            catch (Exception ex) { OnSinkFailure(null, ex); }
+                            catch (OperationCanceledException)
+                            {
+                                (pendingRetry ??= new()).Add(rentedSinkIndex[t]);
+                            }
+                            catch (Exception ex)
+                            {
+                                OnSinkFailure(_sinks[rentedSinkIndex[t]], ex);
+                            }
+                        }
+
+                        // Retry ONLY the sinks that were genuinely cut short by cancellation, with
+                        // CancellationToken.None so this retry itself can't be cancelled. Every sink
+                        // that already completed above — fast or slow — is never invoked again.
+                        if (pendingRetry is not null)
+                        {
+                            foreach (var i in pendingRetry)
+                            {
+                                try   { await _sinks[i].EmitAsync(logEvent, CancellationToken.None); }
+                                catch (Exception ex) { OnSinkFailure(_sinks[i], ex); }
+                            }
                         }
                     }
                     finally
@@ -164,6 +201,7 @@ public sealed class LogPipeline
                         // Clear rented slots to avoid Task reference retention, then return.
                         for (var i = 0; i < taskCount; i++) rentedTasks[i] = null!;
                         System.Buffers.ArrayPool<Task>.Shared.Return(rentedTasks);
+                        System.Buffers.ArrayPool<int>.Shared.Return(rentedSinkIndex);
                     }
                     break;
             }
