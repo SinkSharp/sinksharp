@@ -221,15 +221,45 @@ public class AsyncWrapperConcurrencyBenchmark
         Task.WaitAll(tasks);
     }
 
+    // ColdStart, not the throughput job this originally used. Two independent
+    // reasons, confirmed 2026-11-22 from a real (non-CI) 14-core-machine run:
+    //
+    // 1. Console-capture bug: with the default throughput job (what this had
+    //    before — InvocationCount=16/UnrollFactor=16, one shared process for
+    //    all 10 iterations), [GlobalCleanup]'s own Console.WriteLine lines
+    //    (the "CONCURRENCY DROP-COUNT SUMMARY" box) never made it into the
+    //    benchmark's console log at all — grep for "DROP-COUNT" across a full
+    //    run found zero matches for any of the 6 ThreadCount×Method cases,
+    //    even though AsyncWrapperDeliveryGuaranteeBenchmark's own near-
+    //    identical async-Task Cleanup() printed its box reliably every single
+    //    time. The difference is ColdStart: that benchmark already used it.
+    //    BenchmarkDotNet's host/child pipe protocol appears to stop reading
+    //    the child's stdout right after the standard per-iteration "// GC:" /
+    //    "// Threading:" trailer when there's no ColdStart process boundary
+    //    to signal "this iteration — including its cleanup — is fully done,
+    //    flush and wait for more." Without ColdStart, the drop-count
+    //    instrumentation this class exists to provide is silently lost.
+    // 2. Same cross-iteration accumulation confound DeliveryGuaranteeConfig
+    //    was built to avoid: one shared queue/logger across all 10 iterations
+    //    means later iterations start from whatever backlog earlier ones left
+    //    behind, which is exactly the kind of state-leak that makes a timing
+    //    comparison unreliable.
+    //
+    // Each iteration's "op" is already a complete, self-contained burst
+    // (ThreadCount threads × 1000 events, then Task.WaitAll) — InvocationCount=1
+    // doesn't change what's measured, only that each iteration gets a fresh
+    // process, a fresh queue, and a cleanup whose console output actually
+    // reaches this log.
     private sealed class AsyncWrapperConcurrentConfig : ManualConfig
     {
         public AsyncWrapperConcurrentConfig()
         {
             AddJob(Job.Default
-                .WithWarmupCount(3)
+                .WithStrategy(RunStrategy.ColdStart)
+                .WithWarmupCount(2)
                 .WithIterationCount(10)
-                .WithInvocationCount(16)
-                .WithUnrollFactor(16));
+                .WithInvocationCount(1)
+                .WithUnrollFactor(1));
 
             AddColumn(StatisticColumn.P95);
             AddColumn(StatisticColumn.Max);
