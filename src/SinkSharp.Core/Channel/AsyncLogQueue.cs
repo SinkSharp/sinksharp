@@ -14,12 +14,16 @@ namespace SinkSharp.Core.Queue;
 ///   1 unbounded critical channel for Error/Critical (never dropped)
 ///   N background drainers (one per stripe) + 1 critical drainer
 ///
-/// Writers are assigned a small rotating window of stripes on their first
-/// call (see GetThreadStripe()), cached per-thread thereafter, and cycle
-/// through that window on each subsequent call — no cross-thread
-/// synchronization on the hot path, and no single stripe can absorb one
-/// thread's entire volume the way a fixed one-stripe-per-thread assignment
-/// could under a load burst serviced by very few real threads.
+/// Each writer thread is assigned exactly one stripe, via round-robin on its
+/// first call (see GetThreadStripe()) and cached thereafter — one stripe per
+/// thread for the queue's lifetime. This is deliberate: a stripe's channel is
+/// drained by exactly one task, so pinning a thread to a single stripe is
+/// what gives SinkSharp its guarantee that one thread's own sequential log
+/// calls reach sinks in emission order. (A multi-stripe-per-thread design was
+/// tried to reduce capacity skew under bursts serviced by very few real
+/// threads; it broke that ordering guarantee and was reverted — see
+/// GetThreadStripe()'s own doc comment and the "Queue capacity &amp;
+/// backpressure" section of the README for how to size QueueCapacity instead.)
 ///
 /// Root cause of old bottleneck:
 ///   Single channel + single drainer = all N producers compete for
@@ -44,55 +48,56 @@ public sealed class AsyncLogQueue : IAsyncDisposable
 
     // Stripe assignment (per queue instance).
     //
-    // Pure thread-affinity striping — whether by hashing ManagedThreadId (the
-    // original approach) or by a simple one-stripe-per-thread round-robin (our
-    // first attempt at this fix) — has a ceiling it can't get past: it can only
-    // ever spread load across as many stripes as there are DISTINCT THREADS
-    // actually calling Enqueue(). Under a sustained burst of long-running
-    // synchronous producer work (not short, yielding calls), the .NET thread
-    // pool grows slowly — roughly one new worker thread per ~500ms of sustained
-    // starvation — so far fewer real threads than logical producers can end up
-    // doing ALL the writing, each one grinding through several producers'
-    // worth of volume sequentially. Pinning a thread like that to a single
-    // stripe for its entire lifetime just moves the hot spot around; it was
-    // never the actual fix.
+    // IMPORTANT — each thread must map to exactly ONE stripe for its entire
+    // lifetime against this queue instance. A single stripe's channel is
+    // consumed by exactly one drainer task, so FIFO order within that channel
+    // is the only thing that gives SinkSharp its implicit guarantee that one
+    // thread's own sequential log calls reach sinks in the order they were
+    // emitted. We tried spreading a single thread's writes across a small
+    // rotating/least-occupied WINDOW of several stripes to reduce worst-case
+    // concentration under heavy bursts — it measurably helped capacity
+    // utilization, but it broke that ordering guarantee: two stripes are
+    // drained by two independent, concurrently-running tasks with no
+    // cross-stripe ordering, so a thread's own Warning could legitimately
+    // reach a sink before its own earlier Information, depending on which
+    // drainer happened to run first. That surfaced as a real test failure
+    // (ConditionalEnricherTests — two sequential same-thread Log() calls
+    // arriving at a CaptureSink out of order), and it's a correctness property
+    // worth more than the capacity edge case: see the README's "Queue
+    // capacity & backpressure" section for how to size QueueCapacity instead.
     //
-    // Instead, each thread is given a small rotating WINDOW of stripes
-    // (StripesPerThread of them) rather than exactly one. The window's starting
-    // point is still assigned round-robin per thread (so different threads'
-    // windows start at different offsets), but each call from that thread
-    // cycles to the next stripe within its window. That caps how much any one
-    // real thread can dump onto a single stripe to roughly 1/StripesPerThread
-    // of its total volume, without needing a cross-thread atomic on every call
-    // — the per-call cycling is a purely thread-local counter.
-    private const int StripesPerThread = 4;
-
+    // Hashing Thread.CurrentThread.ManagedThreadId % N (the original approach)
+    // already gives one-stripe-per-thread, but can skew badly: the .NET thread
+    // pool grows gradually and reuses worker threads, so several distinct
+    // threads can land on the same stripe purely by chance of their ID modulo
+    // stripe count. Round-robin assignment below keeps one-stripe-per-thread
+    // (preserving ordering) while fixing that collision skew: it can never
+    // hand the same stripe to two different threads until every other stripe
+    // has already been claimed once. Each thread's assignment for THIS queue
+    // instance is computed once (one Interlocked.Increment) and cached in a
+    // thread-local slot, so the steady-state cost after that first call is
+    // just a field read — the same as reading ManagedThreadId was.
     private long _stripeRoundRobin = -1;
     [ThreadStatic] private static AsyncLogQueue? _tlsStripeOwner;
-    [ThreadStatic] private static int _tlsStripeWindowBase;
-    [ThreadStatic] private static int _tlsStripeCallCounter;
+    [ThreadStatic] private static int _tlsStripeIdx;
 
     /// <summary>
-    /// Returns the stripe index for this call, from this thread's assigned
-    /// rotating window for THIS queue instance. The window's starting offset is
-    /// assigned via round-robin on this thread's first call and cached
-    /// thereafter; which stripe within the window is used then cycles on every
-    /// call via a thread-local counter (no cross-thread synchronization).
+    /// Returns this thread's assigned stripe index for THIS queue instance,
+    /// assigning one via round-robin on first use and caching it thereafter.
+    /// Deliberately one stripe per thread for the queue's lifetime — see the
+    /// comment above for why spreading a single thread across several stripes
+    /// was tried and reverted.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int GetThreadStripe()
     {
-        if (!ReferenceEquals(_tlsStripeOwner, this))
-        {
-            _tlsStripeWindowBase  = (int)(Interlocked.Increment(ref _stripeRoundRobin) % _stripeCount);
-            _tlsStripeOwner       = this;
-            _tlsStripeCallCounter = 0;
-        }
+        if (ReferenceEquals(_tlsStripeOwner, this))
+            return _tlsStripeIdx;
 
-        var window = Math.Min(StripesPerThread, _stripeCount);
-        var offset = _tlsStripeCallCounter % window;
-        _tlsStripeCallCounter++;
-        return (_tlsStripeWindowBase + offset) % _stripeCount;
+        var idx = (int)(Interlocked.Increment(ref _stripeRoundRobin) % _stripeCount);
+        _tlsStripeOwner = this;
+        _tlsStripeIdx   = idx;
+        return idx;
     }
 
     // Lifecycle state machine (C3 fix — coordinated shutdown).
@@ -146,7 +151,14 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     public long TotalEnqueued  => Interlocked.Read(ref _totalEnqueued);
     /// <summary>Total events successfully processed through all sinks.</summary>
     public long TotalProcessed => Interlocked.Read(ref _totalProcessed);
-    /// <summary>Total events dropped due to bounded-queue overflow.</summary>
+    /// <summary>
+    /// Total Info/Debug/Warn events dropped due to bounded-queue overflow.
+    /// Error/Critical events are never counted here — they use a separate
+    /// unbounded channel and are never dropped. A nonzero, growing value here
+    /// means <c>QueueCapacity</c> is too tight for your actual peak burst —
+    /// see <see cref="SinkSharpBuilder.QueueCapacity"/>. Wire this into your
+    /// monitoring in production rather than discovering drops after the fact.
+    /// </summary>
     public long TotalDropped   => Interlocked.Read(ref _totalDropped);
     /// <summary>Events currently waiting in the queue.</summary>
     public int  PendingCount
@@ -230,10 +242,9 @@ public sealed class AsyncLogQueue : IAsyncDisposable
 
     /// <summary>
     /// Enqueue a log event. ~150ns. Never blocks. Never throws.
-    /// Each thread is assigned a small rotating window of stripes on its first
-    /// call to this queue instance (see GetThreadStripe()) and cycles through
-    /// that window on each call — spreads one thread's own volume across a few
-    /// stripes instead of pinning it to exactly one.
+    /// Each thread is assigned exactly one stripe on its first call to this
+    /// queue instance (see GetThreadStripe()) and reuses it thereafter — this
+    /// preserves emission order for that thread's own log calls.
     /// Error/Critical → unbounded critical channel, never dropped.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -258,7 +269,7 @@ public sealed class AsyncLogQueue : IAsyncDisposable
             return;
         }
 
-        // Stripe from this thread's rotating window — see GetThreadStripe().
+        // This thread's one assigned stripe — see GetThreadStripe().
         var stripeIdx = GetThreadStripe();
         var stripe    = _stripes[stripeIdx];
 
