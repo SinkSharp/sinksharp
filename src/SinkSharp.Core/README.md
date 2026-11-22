@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.10
+dotnet add package SinkSharp.Core --version 1.0.11
 ```
 
 ---
@@ -118,6 +118,36 @@ Dropped events cost nothing — no allocation, no enqueue.
 
 ---
 
+## Queue capacity & backpressure
+
+`QueueCapacity` (default 50,000) bounds the Info/Debug/Warn channel only.
+**Error and Critical events bypass it entirely** — they use a separate unbounded
+channel and are never dropped, regardless of this setting.
+
+That capacity is split across internal stripes (one per CPU core, up to 16) so
+producer threads never contend on a single channel. Each stripe has a floor of
+1,000 events, so a small configured `QueueCapacity` on a high-core-count machine
+can end up with more total capacity than you asked for (e.g. `QueueCapacity(500)`
+on 16 cores still allocates 16,000 — 1,000 × 16 stripes). Under a sustained burst
+from many concurrent threads, load across those stripes won't be perfectly even
+either — so a `QueueCapacity` sized exactly at your expected peak burst can drop
+more Info/Debug/Warn events during that burst than the raw number suggests. Size
+it with real headroom instead — 2-5x your expected peak, not the exact figure:
+
+```csharp
+.QueueCapacity(250_000)   // sized well above expected peak burst, not at it
+```
+
+Every drop increments `TotalDropped` — nothing is ever lost silently or
+double-counted. Wire it into your monitoring so a too-tight capacity shows up as
+a metric in production, not a surprise:
+
+```csharp
+var dropped = queue.TotalDropped; // expose via your health check or metrics sink
+```
+
+---
+
 ## Performance
 
 Benchmarks run on .NET 9.0.20, Windows 11, X64 RyuJIT AVX2, BenchmarkDotNet v0.14.0.
@@ -133,7 +163,7 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 | Hot path no enrichers | **843 ns** | 2,672 ns | **3.2× faster** |
 | Hot path all enrichers | **795 ns** | 2,672 ns | **3.4× faster** |
 | IsEnabled fast-exit (below min level) | **6 ns / 0 B** | — | |
-| P99 mean — mixed load | **1.33 µs** | 2.82 µs | **2.1× faster** |
+| Mean — mixed load | **1.33 µs** | 2.82 µs | **2.1× faster** |
 | P95 tail — mixed load | **1.82 µs** | 3.70 µs | **2.0× lower tail** |
 | Allocation 0 props | **80 B** | 161 B | **50% less** |
 | Allocation 3 props | **341 B** | 473 B | **28% less** |
@@ -144,6 +174,10 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 ---
 
 ## Release notes
+
+### v1.0.11
+- **Shutdown-drain correctness** — `DrainAndStopAsync()` now delivers every event exactly once, even when shutdown cancellation lands mid-flight, across both a single-sink pipeline and a multi-sink fan-out
+- `LogPipeline.ProcessAsync()` awaits each sink individually and retries only the sink(s) genuinely cut short by cancellation — an already-completed sink is never invoked again for that event
 
 ### v1.0.10 — Core / v1.0.5 — Dashboard
 - **Pluggable sampling** — `ISampler` + `PercentageSampler`; `.WithSampling()` three overloads (dict, rate+maxLevel, custom)

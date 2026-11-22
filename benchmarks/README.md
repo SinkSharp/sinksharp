@@ -44,7 +44,11 @@ Note: at 0 properties SinkSharp allocates less because it skips property boxing 
 At 1+ properties, structured property capture requires allocation on both frameworks;
 SinkSharp's advantage narrows but is still measurable.
 
-### P99 latency — mixed load (80% Info / 15% Warn / 5% Error)
+### Tail latency — mixed load (80% Info / 15% Warn / 5% Error)
+
+Measured via `P99LatencyBenchmark` — named for what it targets, but reporting
+Mean/P95/Max here: BenchmarkDotNet has no built-in P99 percentile column (only
+fixed presets up to P95, then P100), so there's no true P99 row below.
 
 | | SinkSharp | Serilog | Ratio |
 |---|---|---|---|
