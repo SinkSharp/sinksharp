@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using SinkSharp.Core.Pipeline;
+using SinkSharp.Core.Pool;
 
 namespace SinkSharp.Core.Queue;
 
@@ -333,6 +334,17 @@ public sealed class AsyncLogQueue : IAsyncDisposable
             // Roll back: the channel stays at capacity and the evicted slot stays gone.
             Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
             Interlocked.Increment(ref _totalDropped);
+
+            // 2026-11-23: return the dropped event to the pool instead of letting
+            // it fall on the floor as GC garbage. This matters most exactly when
+            // it fires most: under the heavy concurrent load that causes drops in
+            // the first place, LogEventPool.Rent() would otherwise be forced to
+            // allocate a fresh instance for every dropped event instead of reusing
+            // one — undermining the pool's whole reason for existing (keeping
+            // allocations, and Gen2 promotion, down under load). Safe to return
+            // here: this event was never written to the channel, so nothing else
+            // holds a reference to it.
+            if (logEvent is PooledLogEvent pooled) pooled.ReturnToPool();
             return; // do NOT write to the channel
         }
 
