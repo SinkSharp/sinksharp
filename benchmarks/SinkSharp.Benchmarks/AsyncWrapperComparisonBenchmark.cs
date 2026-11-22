@@ -200,7 +200,32 @@ public class AsyncWrapperConcurrencyBenchmark
 /// for every level — once it's full, a Fatal/Error event is dropped exactly
 /// like an Information event would be, unless `blockWhenFull: true` is set
 /// (which trades the drop for caller blocking instead).
+///
+/// IMPORTANT — why this uses <see cref="DeliveryGuaranteeConfig"/> instead of
+/// the shared <see cref="AsyncWrapperConfig"/>: SinkSharp's Error/Critical
+/// channel is deliberately unbounded and never drops. With the default
+/// adaptive job (what this class originally had — no [Config] at all, so it
+/// fell back to DefaultJob's throughput-style pilot/warmup/actual scaling),
+/// [GlobalSetup] builds ONE queue for the ENTIRE BenchmarkDotNet run, and
+/// every one of the (eventually 1000+) invocations of
+/// <see cref="Burst_SinkSharp_Errors"/> dumps another 800 events onto
+/// whatever hasn't drained yet from every invocation before it — draining is
+/// rate-limited by the 2 ms DelaySink, so the backlog compounds without
+/// bound across iterations. In CI this produced per-iteration times growing
+/// geometrically (679 µs → 6.76 ms over 19 iterations) with the wall-clock
+/// gap between iterations stretching from seconds to 29 minutes — a memory
+/// pressure/GC death spiral from an ever-growing unbounded queue — and the
+/// job was eventually killed by the runner after sitting stuck on this one
+/// benchmark for over 80 minutes, never producing a result.
+/// RunStrategy.ColdStart + InvocationCount=1 (same pattern as
+/// EndToEndDurabilityBenchmark's E2EConfig) runs each iteration in its own
+/// fresh OS process, so [GlobalSetup]/[GlobalCleanup] — including the
+/// DrainAndStopAsync call below — effectively happen once per iteration
+/// instead of once for the whole run. No backlog can carry over between
+/// iterations, and the measured time covers only the burst's Task.WaitAll,
+/// not the drain.
 /// </summary>
+[Config(typeof(DeliveryGuaranteeConfig))]
 [MemoryDiagnoser]
 public class AsyncWrapperDeliveryGuaranteeBenchmark
 {
@@ -290,6 +315,28 @@ internal sealed class AsyncWrapperConfig : ManualConfig
             .WithInvocationCount(1_024).WithUnrollFactor(16));
 
         AddColumn(StatisticColumn.P95);
+        AddColumn(StatisticColumn.Max);
+        AddDiagnoser(MemoryDiagnoser.Default);
+    }
+}
+
+/// <summary>
+/// ColdStart + InvocationCount=1, one fresh OS process per iteration — see
+/// the doc comment on <see cref="AsyncWrapperDeliveryGuaranteeBenchmark"/>
+/// for why this class cannot safely share <see cref="AsyncWrapperConfig"/>'s
+/// adaptive-throughput job.
+/// </summary>
+internal sealed class DeliveryGuaranteeConfig : ManualConfig
+{
+    public DeliveryGuaranteeConfig()
+    {
+        AddJob(Job.Default
+            .WithStrategy(RunStrategy.ColdStart)
+            .WithWarmupCount(1)
+            .WithIterationCount(5)
+            .WithInvocationCount(1)
+            .WithUnrollFactor(1));
+
         AddColumn(StatisticColumn.Max);
         AddDiagnoser(MemoryDiagnoser.Default);
     }
