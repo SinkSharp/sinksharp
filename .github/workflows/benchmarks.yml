@@ -58,8 +58,13 @@ jobs:
           # asterisks literal so they reach dotnet as the intended glob
           # patterns, while unquoted whitespace still splits them into
           # separate --filter arguments (which BenchmarkDotNet expects).
+          # BenchmarkDotNet already attaches an HtmlExporter by default (that's
+          # why .html reports show up even without asking) — passing `html`
+          # here too just duplicates it and prints a harmless
+          # "exporter already present" warning. `json` is the one worth
+          # asking for explicitly.
           set -f
-          dotnet run -c Release --no-build -- --filter ${{ inputs.filter }} --exporters json html
+          dotnet run -c Release --no-build -- --filter ${{ inputs.filter }} --exporters json
 
       # BenchmarkDotNet.Artifacts/results holds the per-benchmark .log, .csv,
       # .md and .html reports — upload them so the full output (including the
