@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Core</PackageId>
     <Version>1.0.11</Version>
-    <Description>High-performance structured logging for .NET 9. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
-    <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 sinksharp correlation requestid usercontext middleware</PackageTags>
+    <Description>High-performance structured logging for .NET 9 and .NET 10. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
+    <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 dotnet10 sinksharp correlation requestid usercontext middleware</PackageTags>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -15,10 +15,18 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
-v1.0.11 — Shutdown-drain correctness fix
+v1.0.11 — Shutdown-drain correctness, queue concurrency fixes, and hardening
+• Fixed: stripe-concentration drops — per-stripe occupancy/capacity replaced with a single global occupancy counter shared across all stripes, so a burst concentrated onto a few stripes (common under ThreadPool thread growth) no longer drops events while most of the configured capacity sits unused on other stripes; verified zero drops across Producers=1/8/32 on both a 2-core CI runner and a 20-core workstation
+• Fixed: dropped events are now returned to the internal object pool instead of becoming GC garbage
+• Fixed: exception-storm on shutdown — ProcessAsync substitutes CancellationToken.None immediately when cancellation already fired, instead of throwing/catching per event for the rest of a post-shutdown batch
+• Fixed: thread-to-stripe assignment changed from ManagedThreadId % stripeCount to round-robin with thread-local caching — removes a collision-skew pattern while still giving each thread exactly one stripe for the queue's lifetime (preserves per-thread emission ordering)
+• Fixed: removed the parallel "rescue queue" mirror — confirmed unnecessary (BoundedChannelReader.TryRead is reliable after cancellation) and a real throughput cost; on a 2-core CI runner this was costing SinkSharp 25% dropped load at 32 producers vs. under 2% for Serilog.Sinks.Async doing the same work
 • Fixed: AsyncLogQueue.DrainAndStopAsync() now delivers every event exactly once, even when shutdown cancellation lands mid-flight — covers both a single-sink pipeline and a multi-sink fan-out, including when a fast sink (e.g. Console) and a slower sink (e.g. a webhook HTTP call) are wired to the same event and the slower one is still in flight when cancellation fires
 • LogPipeline.ProcessAsync now awaits each sink's task individually (not Task.WhenAll) and retries, with CancellationToken.None, only the specific sink(s) that were genuinely cut short — never a sink that already completed, fast or slow
-• Added: regression tests covering a fast + slow/cancellable sink pair sharing a fan-out, and a single-sink pipeline with an in-flight event, both during DrainAndStopAsync — every event reaches every sink exactly once, with no exceptions
+• Changed: now multi-targets net10.0 and net9.0 (previously net9.0 only) — .NET 9 reached end of support 2026-11-10; .NET 10 is the current LTS. Multi-targeting keeps this package installable on net9.0 projects while adding a native net10.0 build, since a single-TFM bump would have broken net9.0 consumers outright. All SinkSharp packages, samples, and the benchmark project move together. Note: dotnet run on a sample or the benchmark project now needs -f net10.0 (or -f net9.0) since it's no longer single-targeted
+• Changed: on machines with 2 or fewer logical cores, the queue now uses a single stripe — multi-stripe coordination overhead with no parallelism payoff on that little hardware; no change on 3+ core machines
+• Changed: QueueCapacity is now one shared budget across all stripes, not split evenly per stripe — if you were padding QueueCapacity 2-5x to compensate for uneven per-stripe drops, that's no longer necessary
+• Added: regression tests covering a fast + slow/cancellable sink pair sharing a fan-out, a single-sink pipeline with an in-flight event, and channel-recovery at shutdown for both critical and non-critical channels — every event reaches every sink exactly once, with no exceptions
 • All existing functionality unchanged — safe to upgrade from 1.0.10
 
 v1.0.10 — Dependency updates

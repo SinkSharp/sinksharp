@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Enrichers.Azure</PackageId>
     <Version>1.0.0</Version>
     <Description>Azure context enricher for SinkSharp. Stamps region, resource group, deployment slot, and pod name on every log event. Reads Azure environment variables once at startup — zero runtime cost.</Description>

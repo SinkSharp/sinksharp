@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Sinks.Console</PackageId>
     <Version>1.0.1</Version>
     <Description>Coloured console sink for SinkSharp — high-performance structured logging for .NET 9.</Description>

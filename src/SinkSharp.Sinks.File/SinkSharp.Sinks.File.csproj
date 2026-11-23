@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
       <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Sinks.File</PackageId>
     <Version>1.0.2</Version>
     <Description>Rolling daily JSONL file sink for SinkSharp. Compact Log Event Format (CLEF) compatible. Every write flushed immediately to disk.</Description>
