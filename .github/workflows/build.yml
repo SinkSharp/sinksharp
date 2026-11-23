@@ -15,7 +15,9 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: |
+            9.0.x
+            10.0.x
 
       - name: Restore
         run: dotnet restore SinkSharp.sln
@@ -35,6 +37,8 @@ jobs:
           dotnet pack src/SinkSharp.Sinks.Dashboard     -c Release -o ./nupkg --no-build
           dotnet pack src/SinkSharp.Sinks.OpenTelemetry -c Release -o ./nupkg --no-build
           dotnet pack src/SinkSharp.Sinks.Dashboard.Redis -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.Slack           -c Release -o ./nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.MicrosoftTeams  -c Release -o ./nupkg --no-build
 
       - name: List produced packages
         run: ls -lh ./nupkg/*.nupkg

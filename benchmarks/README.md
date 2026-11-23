@@ -1,18 +1,29 @@
 # SinkSharp Benchmarks
 
-All benchmarks run with BenchmarkDotNet v0.14.0, .NET 9.0.20, Windows 11 X64 RyuJIT AVX2.
-68 benchmarks, zero failures. Comparison target: Serilog buffered file sink (async, equivalent configuration).
+All benchmarks run with BenchmarkDotNet v0.15.8 on GitHub Actions CI (AMD EPYC 7763,
+2 logical cores / 1 physical core, Ubuntu 26.04.1 LTS, .NET 9.0.23 runtime).
+68 benchmarks, zero failures. Comparison target: Serilog's plain buffered file sink
+(a fast, commonly-used Serilog configuration — no `Serilog.Sinks.Async` wrapper).
+`AsyncWrapperComparisonBenchmark` runs a separate comparison against Serilog *with*
+the `Serilog.Sinks.Async` wrapper, Serilog's own recommended configuration for a
+slow/non-batching sink — see that file for which claims hold up against each
+Serilog configuration.
 
-> **Reproducibility note:** Results from a non-isolated Windows machine. StdDev is wide on
-> some micro-benchmarks (async queue + thread scheduling noise). Ratios are directional
-> indicators; exact speedup varies with hardware and OS load. Run on an isolated machine
+> **Reproducibility note:** Results from a shared, non-isolated CI runner with only
+> 2 logical cores. StdDev is wide on some micro-benchmarks (async queue + thread
+> scheduling noise, and CI-runner neighbor noise). Ratios are directional indicators;
+> exact speedup varies with hardware, core count, and load. Run on an isolated machine
 > for tighter numbers.
 
 ## Run benchmarks
 
+Now multi-targeted `net10.0;net9.0` — pass `-f` to pick which runtime to benchmark
+(or run it twice, once per `-f`, to compare .NET 9 vs .NET 10 directly on your
+own hardware):
+
 ```bash
 cd benchmarks/SinkSharp.Benchmarks
-dotnet run -c Release
+dotnet run -c Release -f net10.0
 ```
 
 > **Tip:** Disable antivirus and close all other applications before running.
@@ -20,98 +31,79 @@ dotnet run -c Release
 
 ---
 
-## Results — v1.0.8
+## Results — latest verified run
 
-### Hot path latency (single caller thread)
+### Hot path latency, allocation (single caller thread, NullSink)
 
-| Benchmark | SinkSharp | Serilog buffered | Ratio |
-|---|---|---|---|
-| No enrichers | **843 ns** | 2,672 ns | **3.2× faster** |
-| CorrelationId enricher | **886 ns** | 2,672 ns | **3.0× faster** |
-| All enrichers (Correlation + Env + PII) | **795 ns** | 2,672 ns | **3.4× faster** |
-| Error → critical channel | **835 ns** | 2,672 ns | **3.2× faster** |
-| IsEnabled fast-exit (below min level) | **6 ns / 0 B** | — | — |
+| Properties | SinkSharp latency | Serilog latency | Latency ratio | SinkSharp alloc | Serilog alloc | Alloc reduction |
+|---|---|---|---|---|---|---|
+| 0 | **530.5 ns** | 3,038.1 ns | **5.7× faster** | **114 B** | 161 B | **29% less** |
+| 1 | **1,102.6 ns** | 2,212.0 ns | **2.0× faster** | **192 B** | 360 B | **47% less** |
+| 3 | **1,457.6 ns** | 3,078.9 ns | **2.1× faster** | **365 B** | 472 B | **23% less** |
 
-### Allocation per log call
-
-| Props | SinkSharp | Serilog | Result |
-|---|---|---|---|
-| 0 props | **80 B** | 161 B | **50% less** |
-| 1 prop | **299 B** | 361 B | **17% less** |
-| 3 props | **341 B** | 473 B | **28% less** |
-
-Note: at 0 properties SinkSharp allocates less because it skips property boxing entirely.
-At 1+ properties, structured property capture requires allocation on both frameworks;
-SinkSharp's advantage narrows but is still measurable.
-
-### Tail latency — mixed load (80% Info / 15% Warn / 5% Error)
-
-Measured via `P99LatencyBenchmark` — named for what it targets, but reporting
-Mean/P95/Max here: BenchmarkDotNet has no built-in P99 percentile column (only
-fixed presets up to P95, then P100), so there's no true P99 row below.
-
-| | SinkSharp | Serilog | Ratio |
-|---|---|---|---|
-| Mean | **1.33 µs** | 2.82 µs | **2.1× faster** |
-| P95 | **1.82 µs** | 3.70 µs | **2.0× lower tail** |
-| Max observed | 2.02 µs | 4.05 µs | 2.0× |
+Source: `AllocationEliminationBenchmark`.
 
 ### Backpressure isolation
 
-| Sink | Caller latency | Proves |
-|---|---|---|
-| NullSink | 1,136 ns | baseline |
-| 10 ms SlowSink | **715 ns** | **Caller NOT blocked by slow sink** |
+| Sink | SinkSharp caller latency | Plain (synchronous) Serilog caller latency | Result |
+|---|---|---|---|
+| 10 ms SlowSink | **1.480 µs** | 10,095.253 µs | **Caller not blocked by the slow sink** |
 
-The SlowSink caller is actually *faster* because the test measures enqueue-only cost;
-the drainer handles the 10 ms wait on a background thread, completely invisible to the caller.
+Source: `AsyncWrapperBackpressureBenchmark`, vs Serilog's plain buffered file sink with no
+`Serilog.Sinks.Async` wrapper. This comparison is intentionally against plain Serilog only —
+see `AsyncWrapperComparisonBenchmark` for how SinkSharp compares once Serilog is wrapped in
+`Serilog.Sinks.Async`, which closes most of this gap.
 
 ### Concurrent throughput — N pre-created threads × 1,000 events each
 
-| Threads | SinkSharp | Serilog | Ratio | Serilog lock contentions |
-|---|---|---|---|---|
-| 1 | **1.2 ms** | 3.0 ms | **2.5×** | 0 |
-| 4 | **3.2 ms** | 31.1 ms | **9.7×** | 1,575 |
-| 8 | **9.9 ms** | 47.1 ms | **4.8×** | 2,165 |
-| 16 | **11.7 ms** | 57.5 ms | **4.9×** | 549 |
+| Threads | SinkSharp | Serilog | Ratio |
+|---|---|---|---|
+| 1 | **1.062 ms** | 3.227 ms | **3.0×** |
+| 4 | **3.893 ms** | 12.251 ms | **3.1×** |
+| 8 | **6.855 ms** | 34.956 ms | **5.1×** |
+| 16 | **14.476 ms** | 66.250 ms | **4.6×** |
 
-Lock contentions at 4 threads: SinkSharp 1 vs Serilog 1,575. This is the most
-practically important difference for concurrent ASP.NET Core applications.
+Source: `ConcurrentThroughputBenchmark`.
 
 ### Producer scaling — N producers × 1,000 logs each
 
 | Producers | SinkSharp | Serilog | Ratio |
 |---|---|---|---|
-| 1 | **713 µs** | 3,008 µs | **4.2×** |
-| 2 | **1,476 µs** | 4,384 µs | **3.0×** |
-| 4 | **3,098 µs** | 4,682 µs | **1.5×** |
-| 8 | **6,657 µs** | 8,747 µs | **1.3×** |
-| 16 | **14.2 ms** | 17.2 ms | **1.2×** |
-| 32 | 34.8 ms | 35.2 ms | **~parity** |
+| 1 | **1.855 ms** | 5.108 ms | **2.8×** |
+| 2 | **1.504 ms** | 6.478 ms | **4.3×** |
+| 4 | **3.895 ms** | 4.627 ms | **1.2×** |
+| 8 | **6.323 ms** | 9.188 ms | **1.5×** |
+| 16 | **14.051 ms** | 17.836 ms | **1.3×** |
+| 32 | **19.794 ms** | 35.701 ms | **1.8×** |
 
-At 32 producers on an 8-core machine the stripe count saturates and the advantage
-compresses to near-parity. SinkSharp still allocates ~35% less memory at this concurrency.
+At 32 producers, SinkSharp also allocates **7,097.89 KB** vs Serilog's **15,255.64 KB**
+(~53% less). SinkSharp stays ahead across the whole range tested; there is no point in this
+sweep where it falls behind.
+
+Source: `ProducerScalingBenchmark`.
 
 ### Sustained throughput — N-thread burst
 
 | Threads | SinkSharp | Serilog | Ratio |
 |---|---|---|---|
-| 1 | **853 µs** | 2,886 µs | **3.4×** |
-| 8 | **7,660 µs** | 9,487 µs | **1.2×** |
-| 32 | 33,906 µs | 35,932 µs | **1.06×** |
+| 1 | **1.082 ms** | 5.308 ms | **4.9×** |
+| 8 | **6.187 ms** | 8.912 ms | **1.4×** |
+| 32 | **20.235 ms** | 34.708 ms | **1.7×** |
 
-### Queue architecture — backpressure decoupling
+At 32 threads, SinkSharp also allocates **8,332.68 KB** vs Serilog's **15,255.64 KB**
+(~45% less).
 
-| Producers | NullSink | 10 ms SlowSink | Result |
-|---|---|---|---|
-| 1 | 436 µs | 384 µs | SlowSink 12% faster |
-| 4 | 1,355 µs | 1,177 µs | SlowSink 13% faster |
-| 8 | 3,125 µs | 1,693 µs | SlowSink **46% faster** |
-| 16 | 5,898 µs | 3,089 µs | SlowSink **48% faster** |
-| 32 | 14,017 µs | 6,519 µs | SlowSink **53% faster** |
+Source: `SustainedThroughputBenchmark`.
 
-SlowSink callers are consistently faster than NullSink callers at 4+ producers because
-the parallel drainer stripes absorb the slow sink entirely. Producers never wait for a sink.
+### Known limitation — sustained adversarial burst
+
+`AsyncWrapperConcurrencyBenchmark` drives 32 threads continuously at the queue with no
+let-up. Under that specific, deliberately extreme load SinkSharp currently drops a small
+percentage of events rather than blocking producers (down from ~25% to ~5.8% of events over
+the course of this release's fixes). This is the one scenario in the suite where SinkSharp's
+bounded-queue design shows a real, honest cost — most real workloads don't sustain that kind
+of unbroken 32-thread burst, but if yours might, size `QueueCapacity` generously and watch
+`TotalDropped`.
 
 ### End-to-end durability (correctness assertions)
 

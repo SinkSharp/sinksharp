@@ -67,15 +67,13 @@ public sealed class SinkSharpBuilder
     /// Error/Critical events bypass this entirely — they use a separate unbounded
     /// channel and are never dropped, regardless of this setting.
     ///
-    /// This capacity is split across internal stripes (one per CPU core, up to 16),
-    /// and a thread's own writes can land unevenly across those stripes under a
-    /// sustained burst from many concurrent threads. Size this with real headroom
-    /// above your expected peak burst — e.g. 2-5x, not the exact number — rather
-    /// than at the edge of it: a capacity sized right at your peak can drop more
-    /// Info/Debug/Warn events during a burst than the nominal number suggests,
-    /// simply because load across stripes is rarely perfectly even. Monitor
+    /// The queue is striped across CPU cores (one per core, up to 16) for parallel
+    /// draining, but as of 1.0.11 this capacity itself is a single shared budget
+    /// gated by one global occupancy counter — it is NOT divided per stripe, so
+    /// whichever stripe(s) actually receive traffic under a burst can use the
+    /// whole budget rather than being capped by an even per-stripe slice. Monitor
     /// <see cref="AsyncLogQueue.TotalDropped"/> in production so a capacity that's
-    /// too tight shows up as a metric, not a surprise.
+    /// too tight for your actual peak shows up as a metric, not a surprise.
     /// </summary>
     public SinkSharpBuilder QueueCapacity(int capacity)
     { _queueCapacity = capacity; return this; }

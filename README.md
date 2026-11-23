@@ -1,6 +1,6 @@
 # SinkSharp
 
-**High-performance structured logging for .NET 9 — MEL-compatible, async-first, production-grade.**
+**High-performance structured logging for .NET 9 and .NET 10 — MEL-compatible, async-first, production-grade.**
 
 [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Core.svg)](https://www.nuget.org/packages/SinkSharp.Core)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/SinkSharp.Core.svg)](https://www.nuget.org/packages/SinkSharp.Core)
@@ -12,18 +12,18 @@
 
 | Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path no enrichers | 843 ns | 2,672 ns | **3.2× faster** |
-| Hot path all enrichers | 795 ns | 2,672 ns | **3.0× faster** |
-| Mean mixed load | 1.33 µs | 2.82 µs | **2.1× faster** |
-| P95 mixed load | 1.82 µs | 3.70 µs | **2.0× lower tail** |
-| Allocation 0 props | 80 B | 161 B | **50% less** |
-| Allocation 3 props | 341 B | 473 B | **28% less** |
-| Lock contentions @ 4 threads | ~0 | 1,575 | **Near-zero** |
-| Caller blocked by slow sink | No (715 ns) | Yes | **Async isolated** |
-| Producer scaling 4 threads | 3.2 ms | 31.1 ms | **9.7× faster** |
-| E2E durability 32 producers | 0 events lost | — | **Verified zero loss** |
+| Hot path, 0 properties | 530.5 ns | 3,038.1 ns | **5.7× faster** |
+| Hot path, 1 property | 1,102.6 ns | 2,212.0 ns | **2.0× faster** |
+| Hot path, 3 properties | 1,457.6 ns | 3,078.9 ns | **2.1× faster** |
+| Allocation, 0 properties | 114 B | 161 B | **29% less** |
+| Allocation, 1 property | 192 B | 360 B | **47% less** |
+| Allocation, 3 properties | 365 B | 472 B | **23% less** |
+| Concurrent throughput, 4 threads | 3.893 ms | 12.251 ms | **3.1× faster** |
+| Producer scaling, 32 producers | 19.794 ms | 35.701 ms | **1.8× faster** |
+| Caller latency, 10ms slow sink (vs plain sync Serilog) | 1.480 µs | 10,095.253 µs | **Caller not blocked** |
+| E2E durability, all 9 producer/sink combinations | 0 events lost | — | **Verified zero loss** |
 
-Measured on .NET 9.0.20, Windows 11, X64 RyuJIT AVX2. Comparison vs Serilog buffered file sink.
+Measured on GitHub Actions CI (AMD EPYC 7763, 2 logical cores / 1 physical core, Ubuntu 26.04.1 LTS), .NET 9.0.23 runtime, BenchmarkDotNet v0.15.8. Comparison vs Serilog's plain buffered file sink unless noted.
 See [benchmarks/README.md](benchmarks/README.md) for full methodology and raw numbers.
 
 ---
@@ -197,8 +197,9 @@ Open the dashboard on any pod and it replays the recent events of every pod; **L
 ```
 Caller thread (your code)
     │
-    ▼ Log()  ← returns immediately, caller never blocks (~850 ns including enrichment)
-Striped async channel queue (1 channel per CPU core, max 16)
+    ▼ Log()  ← returns immediately, caller never blocks (~530 ns, 0 properties)
+Striped async channel queue (1 channel per CPU core, max 16; a single
+channel on a 2-core-or-smaller machine — see "Queue capacity" below)
     │   Bounded (DropOldest) for Info / Debug / Warn
     │   Unbounded for Error / Critical — never dropped
     │
@@ -222,23 +223,26 @@ SinkSharp pipeline
 Critical events bypass it entirely** — they use a separate unbounded channel and
 are never dropped, no matter how full the rest of the queue gets.
 
-That capacity is split across internal stripes (one per CPU core, up to 16) so
-producer threads never contend on a single channel. Each stripe has a floor of
-1,000 events, so a small configured `QueueCapacity` on a high-core-count machine
-can end up with more total capacity than you asked for (e.g. `QueueCapacity(500)`
-on 16 cores still allocates 16,000 — 1,000 × 16 stripes). Under a sustained burst
-from many concurrent threads, load across those stripes won't be perfectly even
-either — so a `QueueCapacity` sized exactly at your expected peak burst can drop
-more Info/Debug/Warn events during that burst than the raw number suggests. Size
-it with real headroom instead — 2-5x your expected peak, not the exact figure.
+The queue is striped across CPU cores (one per core, up to 16; a single
+stripe on a 2-core-or-smaller machine) so producer threads never contend on
+a single channel — but as of 1.0.11, `QueueCapacity` itself is **not** split
+per stripe. A single shared occupancy counter gates every write against the
+full configured capacity, so whichever stripe(s) actually receive traffic
+can use the whole budget. (Before 1.0.11, capacity was divided evenly per
+stripe, and a burst that happened to concentrate on a few stripes — common
+under the .NET ThreadPool's gradual thread growth — could drop events well
+before the queue's total configured capacity was reached. That's fixed; see
+the CHANGELOG for details.) A floor of 1,000 applies to the total configured
+capacity, not per stripe.
 
 ```csharp
-.QueueCapacity(250_000)   // sized well above expected peak burst, not at it
+.QueueCapacity(250_000)   // the full budget shared across all stripes
 ```
 
 Dropped events always increment `TotalDropped` — nothing is lost silently or
-double-counted. Wire it into your monitoring so a too-tight capacity shows up as
-a metric in production, not a surprise:
+double-counted — and are returned to the internal object pool rather than left
+for the GC. Wire `TotalDropped` into your monitoring so a too-tight capacity
+shows up as a metric in production, not a surprise:
 
 ```csharp
 var dropped = sinkSharpQueue.TotalDropped; // expose via your health check / metrics sink

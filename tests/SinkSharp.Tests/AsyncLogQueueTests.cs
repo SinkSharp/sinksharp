@@ -260,6 +260,103 @@ public sealed class AsyncLogQueueTests
         public ValueTask FlushAsync(CancellationToken ct = default) => default;
     }
 
+    // ── Rescue-queue removal regression — events NEVER pulled off the channel ──
+
+    [Fact]
+    public async Task DrainAndStopAsync_CancelsWhileEventsStillSitInChannel_NeverLosesThem()
+    {
+        // This is the specific scenario the old "rescue queue" (a parallel
+        // ConcurrentQueue mirroring every Enqueue()) existed to protect, and the
+        // one DrainAndStopAsync_CancelsMidSingleSink_NeverLosesTheInFlightEvent
+        // (above) does NOT cover: that test only exercises events already pulled
+        // into DrainAsync's local `batch` list when cancellation fires. This test
+        // forces a much larger burst — more than DrainAsync's MaxBatchSize (512)
+        // single-stripe capacity — so a large tail of events is still sitting
+        // UNTOUCHED in the channel's own internal buffer (never TryRead at all)
+        // when DrainAndStopAsync's cancellation fires mid-way through the first
+        // batch. Those events are recovered by DrainAndStopAsync's step 2 reading
+        // directly off the channel's own reader (ChannelReader.TryRead), now that
+        // the parallel mirror is gone. If that direct-read recovery were ever
+        // unsafe, this test would show missing or duplicated events.
+        // Every one of `total` events ultimately pays `delayMs` sequentially — one
+        // drainer, no parallelism across the batch/OCE-handler/rescue-drain paths —
+        // so runtime is ~total × delayMs regardless of which path recovers each
+        // event. Sized to comfortably exceed MaxBatchSize (512, leaving a real
+        // unread tail) and still force cancellation mid-first-batch (50ms cutoff
+        // lands around event #17 of the first 512 at 3ms each), without the
+        // original 2,000×5ms≈10s per test.
+        const int total   = 1_000; // » MaxBatchSize (512), guarantees a real unread tail
+        const int delayMs = 3;     // slow enough that cancellation reliably fires mid-batch
+
+        var delivered = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var sink      = new DelayThenRecordSink(delayMs, delivered);
+        var pipeline  = new LogPipeline(LogLevel.Trace, [], [sink], new DefaultFormatter());
+        var q         = new AsyncLogQueue(pipeline, capacity: total * 2);
+
+        for (var i = 0; i < total; i++)
+            q.Enqueue(MakeEvent(LogLevel.Critical, $"evt-{i}"));
+
+        // Give the drainer just enough time to start its first batch (and be deep
+        // inside it) before cancelling — enough of the events must still be
+        // untouched in the channel for this to actually exercise the direct-read
+        // recovery path rather than the already-covered in-batch path.
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await q.DrainAndStopAsync(TimeSpan.FromSeconds(10));
+
+        var counts = delivered.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+        counts.Should().HaveCount(total,
+            "every event must be delivered, including the large tail that was still " +
+            "sitting in the channel's own buffer — never pulled into any batch — when " +
+            "cancellation fired");
+        counts.Values.Should().OnlyContain(c => c == 1,
+            "no event may be delivered twice");
+        q.TotalProcessed.Should().Be(total);
+        q.TotalDropped.Should().Be(0, "Critical events must never be dropped");
+
+        await q.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task DrainAndStopAsync_CancelsWhileEventsStillSitInChannel_NonCriticalAlsoNeverLost()
+    {
+        // Same scenario as above, but for Information-level events on the bounded
+        // striped path (not the unbounded critical channel) — exercises the
+        // per-stripe occupancy bookkeeping's direct-decrement path in the new
+        // channel-based rescue drain, not just the critical-channel path.
+        const int total   = 1_000;
+        const int delayMs = 3;
+
+        var delivered = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var sink      = new DelayThenRecordSink(delayMs, delivered);
+        var pipeline  = new LogPipeline(LogLevel.Trace, [], [sink], new DefaultFormatter());
+        // Large capacity so nothing is dropped by DropOldest — this test is about
+        // recovering what's genuinely still queued, not about overflow behavior.
+        // All `total` events come from this one test-method thread, which
+        // GetThreadStripe() pins to exactly ONE stripe for its lifetime — so that
+        // single stripe, not the queue's nominal total capacity, is what must hold
+        // all of them. With up to 16 stripes (Math.Min(ProcessorCount, 16) on any
+        // machine with 3+ cores), `capacity / stripeCount` must still clear `total`
+        // per stripe, so size generously off the worst case (16 stripes) rather
+        // than off `total` itself.
+        var q = new AsyncLogQueue(pipeline, capacity: total * 16 + 1000);
+
+        for (var i = 0; i < total; i++)
+            q.Enqueue(MakeEvent(LogLevel.Information, $"evt-{i}"));
+
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await q.DrainAndStopAsync(TimeSpan.FromSeconds(10));
+
+        var counts = delivered.GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
+        counts.Should().HaveCount(total,
+            "every Information-level event must be delivered, including the tail still " +
+            "sitting in the channel when cancellation fired");
+        counts.Values.Should().OnlyContain(c => c == 1, "no event may be delivered twice");
+        q.TotalProcessed.Should().Be(total);
+        q.TotalDropped.Should().Be(0, "capacity was generous — nothing should overflow");
+
+        await q.DisposeAsync();
+    }
+
     // ── Dispose ────────────────────────────────────────────────────────────────
 
     [Fact]

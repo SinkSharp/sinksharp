@@ -1,6 +1,6 @@
 # SinkSharp.Core
 
-Fast structured logging pipeline for .NET 9.
+Fast structured logging pipeline for .NET 9 and .NET 10.
 
 [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Core.svg)](https://www.nuget.org/packages/SinkSharp.Core)
 
@@ -124,23 +124,26 @@ Dropped events cost nothing — no allocation, no enqueue.
 **Error and Critical events bypass it entirely** — they use a separate unbounded
 channel and are never dropped, regardless of this setting.
 
-That capacity is split across internal stripes (one per CPU core, up to 16) so
-producer threads never contend on a single channel. Each stripe has a floor of
-1,000 events, so a small configured `QueueCapacity` on a high-core-count machine
-can end up with more total capacity than you asked for (e.g. `QueueCapacity(500)`
-on 16 cores still allocates 16,000 — 1,000 × 16 stripes). Under a sustained burst
-from many concurrent threads, load across those stripes won't be perfectly even
-either — so a `QueueCapacity` sized exactly at your expected peak burst can drop
-more Info/Debug/Warn events during that burst than the raw number suggests. Size
-it with real headroom instead — 2-5x your expected peak, not the exact figure:
+The queue is striped across CPU cores (one per core, up to 16; a single
+stripe on a 2-core-or-smaller machine) so producer threads never contend on
+a single channel — but as of 1.0.11, `QueueCapacity` itself is **not** split
+per stripe. A single shared occupancy counter gates every write against the
+full configured capacity, so whichever stripe(s) actually receive traffic
+can use the whole budget. (Before 1.0.11, capacity was divided evenly per
+stripe, and a burst that happened to concentrate on a few stripes — common
+under the .NET ThreadPool's gradual thread growth — could drop events well
+before the queue's total configured capacity was reached. That's fixed; see
+the release notes below.) A floor of 1,000 applies to the total configured
+capacity, not per stripe:
 
 ```csharp
-.QueueCapacity(250_000)   // sized well above expected peak burst, not at it
+.QueueCapacity(250_000)   // the full budget shared across all stripes
 ```
 
 Every drop increments `TotalDropped` — nothing is ever lost silently or
-double-counted. Wire it into your monitoring so a too-tight capacity shows up as
-a metric in production, not a surprise:
+double-counted — and is returned to the internal object pool rather than
+left for the GC. Wire `TotalDropped` into your monitoring so a too-tight
+capacity shows up as a metric in production, not a surprise:
 
 ```csharp
 var dropped = queue.TotalDropped; // expose via your health check or metrics sink
@@ -150,7 +153,7 @@ var dropped = queue.TotalDropped; // expose via your health check or metrics sin
 
 ## Performance
 
-Benchmarks run on .NET 9.0.20, Windows 11, X64 RyuJIT AVX2, BenchmarkDotNet v0.14.0.
+Benchmarks run on GitHub Actions CI (AMD EPYC 7763, 2 logical cores / 1 physical core, Ubuntu 26.04.1 LTS), .NET 9.0.23 runtime, BenchmarkDotNet v0.15.8.
 Hot-path benchmarks: single producer thread, NullSink (in-memory). Serilog comparison: buffered file sink.
 Ratios are more meaningful than absolute numbers — run on your own hardware to reproduce.
 
@@ -160,24 +163,31 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 
 | Metric | SinkSharp | Serilog | Result |
 |---|---|---|---|
-| Hot path no enrichers | **843 ns** | 2,672 ns | **3.2× faster** |
-| Hot path all enrichers | **795 ns** | 2,672 ns | **3.4× faster** |
-| IsEnabled fast-exit (below min level) | **6 ns / 0 B** | — | |
-| Mean — mixed load | **1.33 µs** | 2.82 µs | **2.1× faster** |
-| P95 tail — mixed load | **1.82 µs** | 3.70 µs | **2.0× lower tail** |
-| Allocation 0 props | **80 B** | 161 B | **50% less** |
-| Allocation 3 props | **341 B** | 473 B | **28% less** |
-| Lock contentions @ 4 threads | **~0** | 1,575 | **Near-zero** |
-| Backpressure — caller with 10ms sink | **715 ns** | blocked | **Caller never waits** |
-| E2E durability — events lost | **0** | — | **Zero loss verified** |
+| Hot path, 0 properties | **530.5 ns** | 3,038.1 ns | **5.7× faster** |
+| Hot path, 1 property | **1,102.6 ns** | 2,212.0 ns | **2.0× faster** |
+| Hot path, 3 properties | **1,457.6 ns** | 3,078.9 ns | **2.1× faster** |
+| Allocation, 0 properties | **114 B** | 161 B | **29% less** |
+| Allocation, 1 property | **192 B** | 360 B | **47% less** |
+| Allocation, 3 properties | **365 B** | 472 B | **23% less** |
+| Concurrent throughput, 4 threads | **3.893 ms** | 12.251 ms | **3.1× faster** |
+| Producer scaling, 32 producers | **19.794 ms** | 35.701 ms | **1.8× faster** |
+| Backpressure — caller with 10ms sink (vs plain sync Serilog) | **1.480 µs** | 10,095.253 µs | **Caller never waits** |
+| E2E durability — events lost, all 9 producer/sink combinations | **0** | — | **Zero loss verified** |
 
 ---
 
 ## Release notes
 
 ### v1.0.11
+- **Stripe-concentration drops fixed** — a single global occupancy counter now gates capacity across all stripes combined, instead of each stripe having its own even slice of the configured capacity. A burst that concentrates onto a few stripes (common under .NET ThreadPool thread growth) no longer drops events while most of the configured capacity sits unused elsewhere. Verified zero drops across Producers=1/8/32 on both a 2-core CI runner and a 20-core workstation.
+- **Dropped events now returned to the object pool** instead of becoming GC garbage.
+- **Exception-storm on shutdown fixed** — `ProcessAsync()` substitutes `CancellationToken.None` immediately once cancellation has already fired, instead of throwing/catching per event for the rest of a post-shutdown batch.
+- **Thread-to-stripe collision skew fixed** — stripe assignment is now round-robin with thread-local caching instead of `ManagedThreadId % stripeCount`, which could map several distinct threads onto the same stripe by chance. Still exactly one stripe per thread for the queue's lifetime, preserving per-thread emission order.
+- **Removed the parallel "rescue queue"** used for shutdown recovery — confirmed unnecessary and a measurable throughput cost (a second write + second set of atomics on every `Enqueue()`); removing it meaningfully improved concurrent throughput, especially on low-core machines.
 - **Shutdown-drain correctness** — `DrainAndStopAsync()` now delivers every event exactly once, even when shutdown cancellation lands mid-flight, across both a single-sink pipeline and a multi-sink fan-out
 - `LogPipeline.ProcessAsync()` awaits each sink individually and retries only the sink(s) genuinely cut short by cancellation — an already-completed sink is never invoked again for that event
+- **Now multi-targets `net10.0` and `net9.0`** (previously `net9.0` only) — .NET 9 reached end of support on 2026-11-10; .NET 10 is the current LTS. This keeps the package installable on existing `net9.0` projects while adding a native `net10.0` build; a straight bump to `net10.0` alone would have broken installation for every `net9.0` consumer, since NuGet only lets a package be consumed by an equal-or-newer target framework. All SinkSharp packages, the samples, and the benchmark project move to the same `net10.0;net9.0` pair. One note: `dotnet run` on a sample or the benchmark project now needs `-f net10.0` (or `-f net9.0`) since there's no longer a single default target.
+- **Changed:** on machines with 2 or fewer logical cores, the queue now uses a single stripe — no behavior change on 3+ core machines. `QueueCapacity` is now one shared budget across all stripes rather than split per stripe (see "Queue capacity & backpressure" above) — if you were padding it 2-5x to compensate for uneven per-stripe drops, that's no longer necessary.
 
 ### v1.0.10 — Core / v1.0.5 — Dashboard
 - **Pluggable sampling** — `ISampler` + `PercentageSampler`; `.WithSampling()` three overloads (dict, rate+maxLevel, custom)

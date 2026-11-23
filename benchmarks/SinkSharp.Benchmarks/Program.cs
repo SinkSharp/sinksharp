@@ -11,6 +11,7 @@ using SinkSharp.Benchmarks;
 //   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *HotPath*
 //   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *Concurrent*
 //   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *Backpressure*
+//   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *AsyncWrapper*
 //
 // Output goes to: BenchmarkDotNet.Artifacts/results/
 // ─────────────────────────────────────────────────────────────────────────────

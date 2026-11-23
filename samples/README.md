@@ -1,31 +1,31 @@
 # SinkSharp Samples
 
-Complete working samples covering every use case. Each sample is self-contained and runnable with `dotnet run`.
+Complete working samples covering every use case. Each sample is self-contained and runnable with `dotnet run -f net10.0`.
 
 ## Sample index
 
 | Sample | What it shows | Run → Open |
 |---|---|---|
-| **SinkSharp.Sample** | Console app — no DI, standalone dashboard | `dotnet run` → http://localhost:5341 |
-| **SinkSharp.WebApiSample** | Web API with controllers + dashboard on same port | `dotnet run` → https://localhost:5001/sinksharp/dashboard |
-| **SinkSharp.WorkerSample** | Worker Service — 2 background workers + dashboard | `dotnet run` → http://localhost:5341 |
-| **SinkSharp.MinimalApiSample** | Minimal API — per-category levels, PII, health check | `dotnet run` → https://localhost:5001/sinksharp/dashboard |
-| **SinkSharp.CustomSinkSample** | 4 custom sink patterns: InMemory, Alert, Conditional, Buffered | `dotnet run` |
-| **SinkSharp.CustomEnricherSample** | 3 custom enrichers: Tenant, BuildInfo, Request + dashboard | `dotnet run` → https://localhost:5001/sinksharp/dashboard |
-| **SinkSharp.MultiSinkSample** | Console + File + Dashboard + AuditFile simultaneously | `dotnet run` → https://localhost:5001/sinksharp/dashboard |
-| **SinkSharp.HealthCheckSample** | Health check states, K8s probes, multi-check aggregation | `dotnet run` → https://localhost:5001/health/detail |
-| **SinkSharp.ScopedLoggingSample** | Correlation through 3 services, parallel tasks, nested scopes | `dotnet run` → https://localhost:5001/sinksharp/dashboard |
-| **SinkSharp.MultiPodSample** | Both dashboard options — single pod + Redis multi-pod | `dotnet run` → https://localhost:{port}/sinksharp/dashboard |
-| **SinkSharp.AzureSample** | Azure enricher — App Service, AKS, Container Apps | `dotnet run` → https://localhost:5001 |
+| **SinkSharp.Sample** | Console app — no DI, standalone dashboard | `dotnet run -f net10.0` → http://localhost:5341 |
+| **SinkSharp.WebApiSample** | Web API with controllers + dashboard on same port | `dotnet run -f net10.0` → https://localhost:5001/sinksharp/dashboard |
+| **SinkSharp.WorkerSample** | Worker Service — 2 background workers + dashboard | `dotnet run -f net10.0` → http://localhost:5341 |
+| **SinkSharp.MinimalApiSample** | Minimal API — per-category levels, PII, health check | `dotnet run -f net10.0` → https://localhost:5001/sinksharp/dashboard |
+| **SinkSharp.CustomSinkSample** | 4 custom sink patterns: InMemory, Alert, Conditional, Buffered | `dotnet run -f net10.0` |
+| **SinkSharp.CustomEnricherSample** | 3 custom enrichers: Tenant, BuildInfo, Request + dashboard | `dotnet run -f net10.0` → https://localhost:5001/sinksharp/dashboard |
+| **SinkSharp.MultiSinkSample** | Console + File + Dashboard + AuditFile simultaneously | `dotnet run -f net10.0` → https://localhost:5001/sinksharp/dashboard |
+| **SinkSharp.HealthCheckSample** | Health check states, K8s probes, multi-check aggregation | `dotnet run -f net10.0` → https://localhost:5001/health/detail |
+| **SinkSharp.ScopedLoggingSample** | Correlation through 3 services, parallel tasks, nested scopes | `dotnet run -f net10.0` → https://localhost:5001/sinksharp/dashboard |
+| **SinkSharp.MultiPodSample** | Both dashboard options — single pod + Redis multi-pod | `dotnet run -f net10.0` → https://localhost:{port}/sinksharp/dashboard |
+| **SinkSharp.AzureSample** | Azure enricher — App Service, AKS, Container Apps | `dotnet run -f net10.0` → https://localhost:5001 |
 
 ---
 
 ## Quick start
 
 ```bash
-# Run any sample
+# Run any sample (now multi-targeted net10.0;net9.0 — -f picks which one)
 cd SinkSharp.WebApiSample
-dotnet run
+dotnet run -f net10.0
 
 # Open the dashboard
 # https://localhost:5001/sinksharp/dashboard

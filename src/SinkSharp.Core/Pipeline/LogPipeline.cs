@@ -82,9 +82,37 @@ public sealed class LogPipeline
     ///   • The pooled event is always returned in a finally block — no pool leak on failure.
     ///   • Multi-sink fan-out uses ArrayPool&lt;Task&gt; allocated per-call, not a shared field,
     ///     so concurrent drainer stripes cannot overwrite each other's task slots.
+    ///   • (2026-11-23) This method never lets a sink's OperationCanceledException
+    ///     propagate out — single-sink and multi-sink paths both retry a cancelled
+    ///     sink internally, in THIS call. This matters because the pool-return above
+    ///     is unconditional and runs in `finally`: if OCE ever did propagate, the
+    ///     caller could observe "this event never finished" and reprocess the same
+    ///     pooled LogEvent after it had already been handed back to the pool and
+    ///     possibly re-rented by a producer — a real concurrent-mutation race on the
+    ///     event's Properties dictionary (see the comment in the single-sink branch
+    ///     below for the full story).
     /// </remarks>
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
+        // 2026-11-23: if cancellation already fired before this call even started
+        // (the common case for every event AFTER the first one in a batch that's
+        // being drained post-shutdown — AsyncLogQueue.DrainAsync passes the same
+        // `ct` to every item in a batch, and once it's cancelled it stays
+        // cancelled for the rest of that batch), fall straight through to
+        // CancellationToken.None instead of calling the sink with an
+        // already-cancelled token. Without this, the single/multi-sink retry
+        // logic below (added to fix the LogEvent pool-corruption race — see the
+        // remarks above) ends up throwing-and-catching an OperationCanceledException
+        // for EVERY remaining event in the batch, one by one, instead of the single
+        // exception the old code threw to short-circuit the whole batch at once.
+        // Measured: this turned a handful of expected shutdown exceptions into
+        // one per event (thousands) on EndToEndDurabilityBenchmark's SpinWait
+        // cases. This check only skips the already-decided case; an event that's
+        // genuinely in flight when cancellation first fires still goes through
+        // the real try/catch retry path below, because `ct` hasn't been flipped
+        // yet at the moment that call started.
+        if (ct.IsCancellationRequested) ct = CancellationToken.None;
+
         try
         {
             // 1. Enrich — respects per-enricher conditional guard.
@@ -115,9 +143,35 @@ public sealed class LogPipeline
                 case 1:
                     if (Passes(logEvent.Level, _sinkLevels[0]))
                     {
-                        try   { await _sinks[0].EmitAsync(logEvent, ct); }
-                        catch (OperationCanceledException) { throw; } // let OCE propagate
-                        catch (Exception ex)               { OnSinkFailure(_sinks[0], ex); }
+                        try
+                        {
+                            await _sinks[0].EmitAsync(logEvent, ct);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // 2026-11-23: do NOT let this propagate out of ProcessAsync.
+                            // ProcessAsync's own outer `finally` unconditionally returns
+                            // `logEvent` to LogEventPool (that's what stops a pool leak when
+                            // a sink throws) — and `finally` runs before any exception reaches
+                            // our caller. If we rethrow here, AsyncLogQueue.DrainAsync's
+                            // OperationCanceledException handler sees this event as "never
+                            // finished" and calls ProcessAsync again on the SAME pooled
+                            // instance — but it has already been handed back to the pool by
+                            // the finally above by that point, so a producer thread can already
+                            // be Rent()-ing and Reinitialise()-ing it for a brand-new log call
+                            // while this stale retry is still reading/writing its Properties
+                            // dictionary. That's a genuine concurrent-mutation race (observed as
+                            // "Operations that change non-concurrent collections must have
+                            // exclusive access" inside LogEvent.ExtractFromTokens). Retrying
+                            // right here, inside the same ProcessAsync call — exactly like the
+                            // multi-sink branch below already does via `pendingRetry` — keeps
+                            // the retry inside this one call's lifetime, so the finally's
+                            // pool-return only ever fires once, after the event is genuinely
+                            // done with.
+                            try   { await _sinks[0].EmitAsync(logEvent, CancellationToken.None); }
+                            catch (Exception ex) { OnSinkFailure(_sinks[0], ex); }
+                        }
+                        catch (Exception ex) { OnSinkFailure(_sinks[0], ex); }
                     }
                     break;
 
