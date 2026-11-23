@@ -198,6 +198,10 @@ Open the dashboard on any pod and it replays the recent events of every pod; **L
 Caller thread (your code)
     │
     ▼ Log()  ← returns immediately, caller never blocks (~530 ns, 0 properties)
+    │   Captures CorrelationId + any registered HttpContext-dependent values
+    │   (RequestId, UserContext, RequestPath, ElapsedTime) HERE, on this thread —
+    │   AsyncLocal/HttpContext aren't visible once control moves to the drainer
+    │
 Striped async channel queue (1 channel per CPU core, max 16; a single
 channel on a 2-core-or-smaller machine — see "Queue capacity" below)
     │   Bounded (DropOldest) for Info / Debug / Warn
@@ -205,7 +209,7 @@ channel on a 2-core-or-smaller machine — see "Queue capacity" below)
     │
     ▼ Background drainer (thread pool)
 SinkSharp pipeline
-    ├── Enrichers (CorrelationId, Environment, PII masking, Azure context, user context)
+    ├── Enrichers (Environment, PII masking, Azure context, custom enrichers)
     ├── Formatter (message template rendering)
     └── Sinks (Console, File, Dashboard — all called on drainer thread)
 ```
@@ -225,15 +229,13 @@ are never dropped, no matter how full the rest of the queue gets.
 
 The queue is striped across CPU cores (one per core, up to 16; a single
 stripe on a 2-core-or-smaller machine) so producer threads never contend on
-a single channel — but as of 1.0.11, `QueueCapacity` itself is **not** split
-per stripe. A single shared occupancy counter gates every write against the
-full configured capacity, so whichever stripe(s) actually receive traffic
-can use the whole budget. (Before 1.0.11, capacity was divided evenly per
-stripe, and a burst that happened to concentrate on a few stripes — common
-under the .NET ThreadPool's gradual thread growth — could drop events well
-before the queue's total configured capacity was reached. That's fixed; see
-the CHANGELOG for details.) A floor of 1,000 applies to the total configured
-capacity, not per stripe.
+a single channel. As of 1.0.11, `QueueCapacity` is a single shared budget
+gated by one occupancy counter across all stripes — not split per stripe —
+so whichever stripe(s) actually receive traffic can use the whole budget,
+even under an uneven burst concentrated on just a few of them. (Earlier
+versions split capacity evenly per stripe instead; see the CHANGELOG for
+what changed.) A floor of 1,000 applies to the total configured capacity,
+not per stripe.
 
 ```csharp
 .QueueCapacity(250_000)   // the full budget shared across all stripes
