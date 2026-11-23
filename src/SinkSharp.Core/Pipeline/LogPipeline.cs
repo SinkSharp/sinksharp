@@ -94,6 +94,25 @@ public sealed class LogPipeline
     /// </remarks>
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
+        // 2026-11-23: if cancellation already fired before this call even started
+        // (the common case for every event AFTER the first one in a batch that's
+        // being drained post-shutdown — AsyncLogQueue.DrainAsync passes the same
+        // `ct` to every item in a batch, and once it's cancelled it stays
+        // cancelled for the rest of that batch), fall straight through to
+        // CancellationToken.None instead of calling the sink with an
+        // already-cancelled token. Without this, the single/multi-sink retry
+        // logic below (added to fix the LogEvent pool-corruption race — see the
+        // remarks above) ends up throwing-and-catching an OperationCanceledException
+        // for EVERY remaining event in the batch, one by one, instead of the single
+        // exception the old code threw to short-circuit the whole batch at once.
+        // Measured: this turned a handful of expected shutdown exceptions into
+        // one per event (thousands) on EndToEndDurabilityBenchmark's SpinWait
+        // cases. This check only skips the already-decided case; an event that's
+        // genuinely in flight when cancellation first fires still goes through
+        // the real try/catch retry path below, because `ct` hasn't been flipped
+        // yet at the moment that call started.
+        if (ct.IsCancellationRequested) ct = CancellationToken.None;
+
         try
         {
             // 1. Enrich — respects per-enricher conditional guard.
