@@ -126,14 +126,12 @@ channel and are never dropped, regardless of this setting.
 
 The queue is striped across CPU cores (one per core, up to 16; a single
 stripe on a 2-core-or-smaller machine) so producer threads never contend on
-a single channel — but as of 1.0.11, `QueueCapacity` itself is **not** split
-per stripe. A single shared occupancy counter gates every write against the
-full configured capacity, so whichever stripe(s) actually receive traffic
-can use the whole budget. (Before 1.0.11, capacity was divided evenly per
-stripe, and a burst that happened to concentrate on a few stripes — common
-under the .NET ThreadPool's gradual thread growth — could drop events well
-before the queue's total configured capacity was reached. That's fixed; see
-the release notes below.) A floor of 1,000 applies to the total configured
+a single channel. As of 1.0.11, `QueueCapacity` is a single shared budget
+gated by one occupancy counter across all stripes — not split per stripe —
+so whichever stripe(s) actually receive traffic can use the whole budget,
+even under an uneven burst concentrated on just a few of them. (Earlier
+versions split capacity evenly per stripe instead; see the release notes
+below for what changed.) A floor of 1,000 applies to the total configured
 capacity, not per stripe:
 
 ```csharp
@@ -179,15 +177,15 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 ## Release notes
 
 ### v1.0.11
-- **Stripe-concentration drops fixed** — a single global occupancy counter now gates capacity across all stripes combined, instead of each stripe having its own even slice of the configured capacity. A burst that concentrates onto a few stripes (common under .NET ThreadPool thread growth) no longer drops events while most of the configured capacity sits unused elsewhere. Verified zero drops across Producers=1/8/32 on both a 2-core CI runner and a 20-core workstation.
-- **Dropped events now returned to the object pool** instead of becoming GC garbage.
-- **Exception-storm on shutdown fixed** — `ProcessAsync()` substitutes `CancellationToken.None` immediately once cancellation has already fired, instead of throwing/catching per event for the rest of a post-shutdown batch.
-- **Thread-to-stripe collision skew fixed** — stripe assignment is now round-robin with thread-local caching instead of `ManagedThreadId % stripeCount`, which could map several distinct threads onto the same stripe by chance. Still exactly one stripe per thread for the queue's lifetime, preserving per-thread emission order.
-- **Removed the parallel "rescue queue"** used for shutdown recovery — confirmed unnecessary and a measurable throughput cost (a second write + second set of atomics on every `Enqueue()`); removing it meaningfully improved concurrent throughput, especially on low-core machines.
+- **Capacity is now one shared budget across all stripes** — a single global occupancy counter gates every stripe combined, instead of splitting an even slice to each. Whichever stripe(s) actually receive traffic can use the whole configured budget, even under a burst that concentrates onto just a few of them (common under .NET ThreadPool thread growth). Verified zero drops across Producers=1/8/32 on both a 2-core CI runner and a 20-core workstation.
+- **Dropped events return to the object pool for reuse**, same as processed events.
+- **Shutdown drains cleanly** — `ProcessAsync()` substitutes `CancellationToken.None` immediately once cancellation has already fired, so the rest of a post-shutdown batch completes without throwing/catching per event.
+- **Stripe assignment is now round-robin with thread-local caching**, spreading threads evenly across stripes (previously `ManagedThreadId % stripeCount`). Still exactly one stripe per thread for the queue's lifetime, preserving per-thread emission order.
+- **Concurrent throughput improved, especially on low-core machines** — removed the parallel "rescue queue" used for shutdown recovery. Confirmed unnecessary (a channel's own reader already recovers buffered items reliably after cancellation), so removing it eliminates a second write and a second set of atomics on every `Enqueue()`.
 - **Shutdown-drain correctness** — `DrainAndStopAsync()` now delivers every event exactly once, even when shutdown cancellation lands mid-flight, across both a single-sink pipeline and a multi-sink fan-out
 - `LogPipeline.ProcessAsync()` awaits each sink individually and retries only the sink(s) genuinely cut short by cancellation — an already-completed sink is never invoked again for that event
 - **Now multi-targets `net10.0` and `net9.0`** (previously `net9.0` only) — .NET 9 reached end of support on 2026-11-10; .NET 10 is the current LTS. This keeps the package installable on existing `net9.0` projects while adding a native `net10.0` build; a straight bump to `net10.0` alone would have broken installation for every `net9.0` consumer, since NuGet only lets a package be consumed by an equal-or-newer target framework. All SinkSharp packages, the samples, and the benchmark project move to the same `net10.0;net9.0` pair. One note: `dotnet run` on a sample or the benchmark project now needs `-f net10.0` (or `-f net9.0`) since there's no longer a single default target.
-- **Changed:** on machines with 2 or fewer logical cores, the queue now uses a single stripe — no behavior change on 3+ core machines. `QueueCapacity` is now one shared budget across all stripes rather than split per stripe (see "Queue capacity & backpressure" above) — if you were padding it 2-5x to compensate for uneven per-stripe drops, that's no longer necessary.
+- **Changed:** on machines with 2 or fewer logical cores, the queue now uses a single stripe — no behavior change on 3+ core machines. `QueueCapacity` is now one shared budget across all stripes rather than split per stripe (see "Queue capacity & backpressure" above) — if you were padding it 2-5x for extra headroom, that's no longer necessary.
 
 ### v1.0.10 — Core / v1.0.5 — Dashboard
 - **Pluggable sampling** — `ISampler` + `PercentageSampler`; `.WithSampling()` three overloads (dict, rate+maxLevel, custom)
