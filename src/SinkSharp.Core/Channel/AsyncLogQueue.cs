@@ -44,7 +44,11 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     private readonly LogPipeline          _pipeline;
     private readonly Task[]               _drainers;
     private readonly int                  _stripeCount;
-    private readonly int                      _perStripeCapacity; // fixed at construction
+    // Total configured capacity, gated via the single global occupancy
+    // counter (see its field comment). Also used as each stripe's own
+    // channel bound (see the constructor) so no stripe's channel can
+    // independently evict before that gate would have rejected the write.
+    private readonly int                  _capacity; // fixed at construction
     private readonly CancellationTokenSource _cts = new();
 
     // Stripe assignment (per queue instance).
@@ -122,15 +126,36 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     private long[] _stripeEnqueued  = Array.Empty<long>();
     private long[] _stripeProcessed = Array.Empty<long>();
 
-    // Per-stripe atomic occupancy counter — the definitive source of truth for
-    // how many events are currently in-flight in the stripe's channel.
-    // Incremented before writing to the channel; decremented when the drainer
-    // finishes processing a dequeued event (or when the final rescue-drain in
-    // DrainAndStopAsync reads it directly off the channel). Used for drop
-    // detection instead of the channel's own Count (which throws on some
-    // channel configurations and would have a TOCTOU race under concurrent
-    // producers regardless).
-    private long[] _stripeOccupancy = Array.Empty<long>();
+    // Global atomic occupancy counter — the definitive source of truth for how
+    // many events are currently in-flight across ALL stripes combined.
+    // Incremented before writing to a stripe's channel; decremented when a
+    // drainer finishes processing a dequeued event (or when the final
+    // rescue-drain in DrainAndStopAsync reads it directly off the channel).
+    // Used for drop detection instead of the channel's own Count (which throws
+    // on some channel configurations and would have a TOCTOU race under
+    // concurrent producers regardless).
+    //
+    // 2026-11-23: this used to be PER-STRIPE (long[_stripeCount]), each capped
+    // at capacity/_stripeCount. That caps every stripe at an equal slice of
+    // the budget regardless of how much traffic it actually gets — but each
+    // real OS/pool thread is pinned to exactly one stripe for life (see
+    // GetThreadStripe()), and under a burst of many short-lived producer
+    // Tasks the .NET ThreadPool reuses a handful of already-warm threads
+    // instead of growing one per logical producer. That can concentrate ALL
+    // the load onto far fewer stripes than _stripeCount, so one hot stripe
+    // hits its own 1/N-sized cap and starts dropping while the other,
+    // never-touched stripes sit on most of the configured capacity, unused.
+    // Confirmed via EndToEndDurabilityBenchmark: Producers=32 on a 16-stripe
+    // queue used only 4-5 stripes in practice and dropped ~500-5,500 events
+    // despite total configured capacity being nowhere near exhausted.
+    // A single global counter (gating against the FULL capacity — see the
+    // constructor, where each stripe's own channel is now also bounded at the
+    // full capacity rather than capacity/_stripeCount, so the channel itself
+    // never independently evicts before this gate would have rejected the
+    // write) lets whichever stripe(s) actually receive the traffic use the
+    // whole budget. Still one Interlocked op per Enqueue() — same cost class
+    // as the per-stripe version, just one shared counter instead of N.
+    private long _globalOccupancy;
 
     /// <summary>Total events enqueued since startup.</summary>
     /// <summary>
@@ -168,12 +193,14 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     /// <summary>Creates the striped async queue.</summary>
     /// <param name="pipeline">Processing pipeline (enrich → format → route).</param>
     /// <param name="capacity">
-    /// Total bounded-channel capacity for non-critical (Info/Debug/Warn) events. Default: 50,000.
-    /// The queue is striped across CPU cores; each stripe gets approximately
-    /// <c>capacity / stripeCount</c> slots with a minimum floor of 1,000 per stripe.
-    /// The floor means very small configured values (less than stripeCount × 1,000)
-    /// will result in a total capacity larger than specified — document this if you
-    /// expose capacity to users.
+    /// Total bounded capacity for non-critical (Info/Debug/Warn) events, shared
+    /// across all stripes via a single global occupancy counter. Default: 50,000.
+    /// The queue is striped across CPU cores for parallel draining, but capacity
+    /// itself is NOT divided per stripe — whichever stripe(s) actually receive
+    /// traffic can use the full budget, since a burst of many short-lived
+    /// producer threads can concentrate load onto far fewer stripes than
+    /// <c>stripeCount</c> (see the occupancy-counter field comment). A floor of
+    /// 1,000 applies to the total — document this if you expose capacity to users.
     /// Error/Critical events go to an unbounded critical channel (never dropped).
     /// </param>
     public AsyncLogQueue(LogPipeline pipeline, int capacity = 50_000)
@@ -203,14 +230,25 @@ public sealed class AsyncLogQueue : IAsyncDisposable
         _stripeCount       = Environment.ProcessorCount <= 2
             ? 1
             : Math.Min(Environment.ProcessorCount, 16);
-        var perStripe      = Math.Max(capacity / _stripeCount, 1_000);
-        _perStripeCapacity = perStripe; // stored for drop detection in Enqueue()
+        _capacity = Math.Max(capacity, 1_000);
 
         _stripes = new Channel<LogEvent>[_stripeCount];
         for (var i = 0; i < _stripeCount; i++)
         {
+            // Bounded at the FULL capacity, not capacity/_stripeCount — the
+            // global occupancy counter (see its field comment) is what
+            // actually gates how many events are in flight across all
+            // stripes combined. Each individual channel just needs to be
+            // large enough that it never independently evicts (via its own
+            // FullMode=DropOldest) before that gate would have rejected the
+            // write; sizing it at the full capacity guarantees that no matter
+            // how skewed traffic ends up across stripes. BoundedChannel<T>
+            // doesn't pre-allocate an array of this size — it's backed by a
+            // segmented queue that only grows as items actually arrive — so
+            // this costs nothing extra on the common case where load IS
+            // spread evenly across stripes.
             _stripes[i] = Channel.CreateBounded<LogEvent>(
-                new BoundedChannelOptions(perStripe)
+                new BoundedChannelOptions(_capacity)
                 {
                     FullMode                      = BoundedChannelFullMode.DropOldest,
                     SingleReader                  = false,  // rescue drain reads from a different thread than the drainer task
@@ -226,10 +264,11 @@ public sealed class AsyncLogQueue : IAsyncDisposable
                 AllowSynchronousContinuations = false,
             });
 
-        // Per-stripe diagnostic counters (stripes + 1 for critical channel)
+        // Per-stripe diagnostic counters (stripes + 1 for critical channel).
+        // _globalOccupancy (the capacity gate) is a single shared field, not
+        // per-stripe — see its own field comment.
         _stripeEnqueued  = new long[_stripeCount + 1];
         _stripeProcessed = new long[_stripeCount + 1];
-        _stripeOccupancy = new long[_stripeCount + 1];
 
         // One drainer per stripe + one for critical
         _drainers = new Task[_stripeCount + 1];
@@ -241,10 +280,11 @@ public sealed class AsyncLogQueue : IAsyncDisposable
         }
         // Critical drainer uses stripeIdx = -1 (the sentinel value).
         // DrainAsync interprets stripeIdx < 0 as "this is the critical drainer" and
-        // skips _stripeProcessed[]/_stripeOccupancy[] updates (critical events are
-        // not stripe-counted — they're never dropped, so occupancy tracking doesn't
-        // apply to them). Passing _stripeCount here would cause IndexOutOfRangeException
-        // against _stripeProcessed/_stripeOccupancy, which only have indices 0.._stripeCount-1.
+        // skips _stripeProcessed[] updates (critical events are not stripe-counted —
+        // they're never dropped, so occupancy tracking doesn't apply to them; Enqueue()
+        // never touches _globalOccupancy for critical events either — see Enqueue()).
+        // Passing _stripeCount here would cause IndexOutOfRangeException against
+        // _stripeProcessed, which only has indices 0.._stripeCount-1.
         _drainers[_stripeCount] = Task.Run(
             () => DrainAsync(_criticalChannel.Reader, _cts.Token, stripeIdx: -1));
     }
@@ -306,33 +346,40 @@ public sealed class AsyncLogQueue : IAsyncDisposable
         var stripeIdx = GetThreadStripe();
         var stripe    = _stripes[stripeIdx];
 
-        // C1 fix: DropOldest drop detection via atomic per-stripe occupancy counter.
+        // C1 fix: DropOldest drop detection via a single atomic GLOBAL occupancy
+        // counter shared across all stripes (see _globalOccupancy's field comment
+        // for why this is global rather than per-stripe as of 2026-11-23).
         //
         // With BoundedChannelFullMode.DropOldest, TryWrite() ALWAYS returns true —
         // it makes room by evicting the oldest channel item, so the return value is useless.
         //
-        // We use _stripeOccupancy[stripeIdx], an Interlocked counter, as the definitive
-        // measure of how many events are in-flight in this stripe. The drainer decrements
-        // it when it finishes processing a dequeued event (see DrainAsync).
+        // We use _globalOccupancy, an Interlocked counter, as the definitive
+        // measure of how many events are in-flight across ALL stripes combined.
+        // The drainer decrements it when it finishes processing a dequeued event
+        // (see DrainAsync).
         //
         // Protocol (all steps atomic):
         //   1. Increment occupancy and capture the NEW value (occupancyAfter).
-        //   2. If occupancyAfter <= _perStripeCapacity: channel was not full —
-        //      no DropOldest will fire. Write to the channel, count enqueued.
-        //   3. If occupancyAfter > _perStripeCapacity: we overflow the channel.
-        //      DropOldest WILL evict the oldest item on TryWrite. Roll back occupancy,
-        //      count as dropped, and return WITHOUT writing to the channel.
+        //   2. If occupancyAfter <= _capacity: there's still room in the overall
+        //      budget — no stripe's channel will need to evict. Write to the
+        //      channel, count enqueued.
+        //   3. If occupancyAfter > _capacity: the overall budget is exhausted.
+        //      Roll back occupancy, count as dropped, and return WITHOUT writing
+        //      to the channel — whichever stripe this producer is on, since the
+        //      stripe's own channel bound equals _capacity too (see the
+        //      constructor), it would be this same write that triggers that
+        //      stripe's own DropOldest eviction if we let it through.
         //
         // This is race-free: each producer atomically claims (or fails to claim) its
         // slot before touching the channel, so two concurrent producers near the boundary
-        // can never both claim the same slot.
-        var occupancyAfter = Interlocked.Increment(ref _stripeOccupancy[stripeIdx]);
+        // can never both claim the same slot — regardless of which stripe(s) they're on.
+        var occupancyAfter = Interlocked.Increment(ref _globalOccupancy);
 
-        if (occupancyAfter > _perStripeCapacity)
+        if (occupancyAfter > _capacity)
         {
             // Overflow — DropOldest would evict an older event if we wrote.
             // Roll back: the channel stays at capacity and the evicted slot stays gone.
-            Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
+            Interlocked.Decrement(ref _globalOccupancy);
             Interlocked.Increment(ref _totalDropped);
 
             // 2026-11-23: return the dropped event to the pool instead of letting
@@ -427,7 +474,7 @@ public sealed class AsyncLogQueue : IAsyncDisposable
                 await _pipeline.ProcessAsync(ev, CancellationToken.None);
                 Interlocked.Increment(ref _totalProcessed);
                 Interlocked.Increment(ref _stripeProcessed[i]);
-                Interlocked.Decrement(ref _stripeOccupancy[i]);
+                Interlocked.Decrement(ref _globalOccupancy);
             }
         }
         while (_criticalChannel.Reader.TryRead(out var cev))
@@ -515,7 +562,7 @@ public sealed class AsyncLogQueue : IAsyncDisposable
                         if (stripeIdx >= 0)
                         {
                             Interlocked.Increment(ref _stripeProcessed[stripeIdx]);
-                            Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
+                            Interlocked.Decrement(ref _globalOccupancy);
                         }
                     }
                 }
@@ -549,7 +596,7 @@ public sealed class AsyncLogQueue : IAsyncDisposable
                 if (stripeIdx >= 0)
                 {
                     Interlocked.Increment(ref _stripeProcessed[stripeIdx]);
-                    Interlocked.Decrement(ref _stripeOccupancy[stripeIdx]);
+                    Interlocked.Decrement(ref _globalOccupancy);
                 }
             }
             // Events still sitting in the channel (never TryRead'd into batch) are
