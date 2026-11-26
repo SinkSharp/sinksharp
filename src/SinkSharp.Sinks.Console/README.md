@@ -25,7 +25,6 @@ builder.Services.AddSinkSharp(options => options
 ```csharp
 new ColoredConsoleSink(
     showFullCategory: false,   // true  = full namespace (e.g. MyApp.Services.OrderService)
-                               //         like Serilog {SourceContext}
                                // false = short name only (e.g. OrderService) — default
     showSourceContext: false)  // true  = include full category in the properties line
                                // false = omit from properties line — default
@@ -65,7 +64,7 @@ new ColoredConsoleSink(
 ## Release notes
 
 ### v1.0.1
-- Added `showFullCategory` parameter — show full namespace like Serilog `{SourceContext}`
+- Added `showFullCategory` parameter — show full namespace instead of just the last segment
 - Added `showSourceContext` parameter — include full category in properties line
 - Gains per-sink minimum level support via `WriteTo(new ColoredConsoleSink(), minLevel: LogLevel.Warning)`
 

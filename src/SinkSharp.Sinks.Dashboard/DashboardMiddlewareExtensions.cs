@@ -52,8 +52,11 @@ public static class DashboardMiddlewareExtensions
     /// <summary>
     /// Registers the SinkSharp dashboard services with a Redis SignalR backplane for
     /// multi-pod / Kubernetes deployments. Merges log streams from all replicas into
-    /// a single dashboard view. Safe to reuse your existing Redis instance —
-    /// SinkSharp uses its own channel prefix.
+    /// a single dashboard view. Safe to reuse your existing Redis instance — session
+    /// cache, distributed cache, and rate limiting use different key patterns than the
+    /// SignalR backplane. If other SignalR apps share the same Redis instance, give
+    /// each its own channel prefix via <paramref name="configureSignalR"/> (a standard
+    /// SignalR setting, not something this method sets automatically).
     /// </summary>
     /// <param name="services">The <see cref="IServiceCollection"/> to register services into.</param>
     /// <param name="sink">The <see cref="DashboardSink"/> instance from the SinkSharp builder.</param>

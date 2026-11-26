@@ -11,7 +11,7 @@ namespace SinkSharp.Sinks.OpenTelemetry;
 /// <para>
 /// Does NOT depend on the OpenTelemetry SDK or Google.Protobuf.
 /// Uses manual Protobuf varint encoding and <c>System.Net.Http.HttpClient</c> for transport
-/// — the same zero-SDK-dependency approach as Serilog.Sinks.OpenTelemetry.
+/// — a zero-SDK-dependency approach.
 /// This ensures the export path is completely independent of the MEL logging pipeline
 /// and works reliably regardless of how the host application configures its logging.
 /// </para>

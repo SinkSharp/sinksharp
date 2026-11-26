@@ -8,7 +8,7 @@ namespace SinkSharp.Sinks.Console;
 /// Coloured, structured console sink for SinkSharp.
 ///
 /// Always async — writes on the background drainer thread.
-/// No blocking, no async wrapper needed (unlike Serilog.Sinks.Console).
+/// No blocking, no async wrapper needed.
 ///
 /// Default output format:
 ///   10:42:01.123 [ERR] MyApp.OrderService › Unhandled exception (correlation: abc-123)
@@ -35,7 +35,6 @@ public sealed class ColoredConsoleSink : ISink
     /// <param name="showFullCategory">
     /// When <c>true</c>, shows the full category name (e.g. <c>MyApp.Services.OrderService</c>).
     /// When <c>false</c> (default), shows only the last segment (e.g. <c>OrderService</c>).
-    /// Equivalent to Serilog's <c>{SourceContext}</c> in the output template.
     /// </param>
     /// <param name="showSourceContext">
     /// When <c>true</c>, includes <c>SourceContext</c> in the properties line
@@ -64,7 +63,7 @@ public sealed class ColoredConsoleSink : ISink
     /// <remarks>
     /// Always executes on the SinkSharp background drainer thread.
     /// Console writes are never on the caller thread — no blocking, no bottleneck.
-    /// This is the default behaviour; no async wrapper (like Serilog.Sinks.Async) is needed.
+    /// This is the default behaviour; no async wrapper is needed.
     /// </remarks>
     public ValueTask EmitAsync(LogEvent logEvent, CancellationToken ct = default)
     {
@@ -122,7 +121,7 @@ public sealed class ColoredConsoleSink : ISink
 
     private void WriteCategory(string category)
     {
-        // showFullCategory = true  → "MyApp.Services.OrderService"  (like Serilog {SourceContext})
+        // showFullCategory = true  → "MyApp.Services.OrderService"
         // showFullCategory = false → "OrderService"                  (default — cleaner output)
         var display = _showFullCategory || !category.Contains('.')
             ? category

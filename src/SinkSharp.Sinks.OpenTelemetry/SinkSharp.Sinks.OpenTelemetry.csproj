@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.OpenTelemetry</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,6 +20,21 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
+v1.0.2 — Fewer allocations in the OTLP Protobuf writer
+
+• Changed: the internal Protobuf writer (ProtoWriter) now builds each message in a buffer
+  rented from ArrayPool&lt;byte&gt;, instead of a List&lt;byte&gt; materialized to a throwaway
+  array at every level of the nested-message tree (ResourceLogs/ScopeLogs/LogRecord/
+  KeyValue/AnyValue). Nested messages are embedded by copying the child writer's bytes
+  directly into the parent once, and strings are UTF-8-encoded straight into the buffer,
+  instead of through an intermediate byte[] per string
+• No wire-format or public API change — same bytes on the wire, same OtlpLogSink/
+  OtlpLogSinkOptions surface
+• Verified against Grafana Loki: Info and Error severity records both round-trip with
+  correct severity_number/severity_text and all attributes intact
+• 576 tests passing (288 per TFM, net9.0 and net10.0)
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+
 v1.0.1 — Wire format fix and gRPC transport improvements
 
 • Fixed OTLP binary Protobuf field numbers to match current opentelemetry-proto spec:

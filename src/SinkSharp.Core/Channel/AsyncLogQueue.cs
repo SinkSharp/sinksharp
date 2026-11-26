@@ -215,10 +215,10 @@ public sealed class AsyncLogQueue : IAsyncDisposable
         // cores that a single, unstriped drain loop would otherwise have
         // mostly to itself. Confirmed via AsyncWrapperConcurrencyBenchmark on
         // a 2-logical-core CI runner (2026-11-22): at ThreadCount=8/32,
-        // SinkSharp's 2-stripe queue was ~1.3-1.7x SLOWER than
-        // Serilog.Sinks.Async's single shared queue + single background
-        // thread doing the exact same NullSink-equivalent work — the extra
-        // drain-loop coordination (a second ReadAllAsync loop, a second set
+        // SinkSharp's 2-stripe queue was ~1.3-1.7x SLOWER than an equivalent
+        // single shared queue with a single background drain thread doing
+        // the exact same NullSink-equivalent work — the extra drain-loop
+        // coordination (a second ReadAllAsync loop, a second set
         // of atomic occupancy counters, the per-thread stripe-assignment
         // bookkeeping in GetThreadStripe()) was pure overhead with zero
         // parallelism payoff on hardware that can't actually run two drain
@@ -316,10 +316,10 @@ public sealed class AsyncLogQueue : IAsyncDisposable
     /// This was confirmed as a real throughput problem, not just theoretical
     /// overhead: AsyncWrapperConcurrencyBenchmark on a 2-logical-core CI
     /// runner showed SinkSharp dropping 25% of its load at 32 concurrent
-    /// producer threads (vs. Serilog.Sinks.Async's single, unmirrored queue
-    /// dropping under 2% doing the identical work) — the extra per-event
-    /// write was stealing cycles from the one drain loop that a 2-core box
-    /// can't spare.
+    /// producer threads (vs. an equivalent single, unmirrored queue dropping
+    /// under 2% doing the identical work) — the extra per-event write was
+    /// stealing cycles from the one drain loop that a 2-core box can't
+    /// spare.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Enqueue(LogEvent logEvent)

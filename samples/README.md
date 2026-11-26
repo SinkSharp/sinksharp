@@ -119,9 +119,13 @@ Without a backplane each pod has its own log buffer — you only see the logs fr
 whichever pod the load balancer sends your browser to. A Redis backplane merges
 all pod streams into one dashboard.
 
-**You can reuse your existing Redis** — SinkSharp uses its own channel prefix
-(`SinkSharp`) and will never interfere with your session cache, distributed cache,
-or rate limiting.
+**You can reuse your existing Redis** — session cache, distributed cache, and rate
+limiting all use different key patterns than the SignalR backplane, so there's no
+overlap. If you run other SignalR apps against the same Redis instance, give each one
+its own `ChannelPrefix` (shown below) so their backplanes don't share channels —
+that's a standard SignalR setting, not something SinkSharp sets for you automatically.
+(SinkSharp's own Redis Streams history store, below, does use a dedicated default key —
+`sinksharp:dashboard:logs` — so that part is safely namespaced out of the box.)
 
 ### How Redis backplane works
 
@@ -162,10 +166,19 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard");
 ## Install
 
 ```bash
-dotnet add package SinkSharp.Core                   # 1.0.8
+# Core (required)
+dotnet add package SinkSharp.Core                   # 1.0.11
+
+# Sinks
 dotnet add package SinkSharp.Sinks.Console           # 1.0.1
-dotnet add package SinkSharp.Sinks.File              # 1.0.1
-dotnet add package SinkSharp.Sinks.Dashboard         # 1.0.3
+dotnet add package SinkSharp.Sinks.File              # 1.0.2
+dotnet add package SinkSharp.Sinks.Dashboard         # 1.1.0
+dotnet add package SinkSharp.Sinks.Dashboard.Redis   # 1.0.0  — optional, multi-pod backplane
+dotnet add package SinkSharp.Sinks.OpenTelemetry     # 1.0.1  — optional, OTLP export
+dotnet add package SinkSharp.Sinks.Slack             # 1.0.0  — optional, push alerts
+dotnet add package SinkSharp.Sinks.MicrosoftTeams    # 1.0.0  — optional, push alerts
+
+# Enrichers
 dotnet add package SinkSharp.Enrichers.Azure         # 1.0.0
 ```
 
