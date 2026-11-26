@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9 and .NET 10.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.11
+dotnet add package SinkSharp.Core --version 1.1.0
 ```
 
 ---
@@ -39,6 +39,51 @@ builder.Services.AddSinkSharp(options => options
 
 app.UseSinkSharp(); // Web API / Minimal API: X-Correlation-Id middleware + ElapsedTime stopwatch
 ```
+
+---
+
+## Configuration (appsettings.json)
+
+Most config-driven setups just need to change log verbosity per environment without a
+rebuild — turn down `Microsoft`/`System` noise, bump one noisy category to `Debug` while
+chasing a bug, raise the bar in production. `ReadFrom(IConfiguration)` covers exactly
+that, in a `MinimumLevel` section:
+
+```json
+{
+  "SinkSharp": {
+    "MinimumLevel": {
+      "Default": "Information",
+      "Override": {
+        "Microsoft": "Warning",
+        "MyApp.Orders": "Debug"
+      }
+    }
+  }
+}
+```
+
+```csharp
+builder.Services.AddSinkSharp(options => options
+    .ReadFrom(builder.Configuration)   // apply MinimumLevel:Default / :Override first
+    .WithCorrelationId()
+    .WithPiiMasking()
+    .WriteTo(new ColoredConsoleSink()));
+```
+
+A later explicit `.MinimumLevel(...)` or `.MinimumLevelFor(...)` call still wins over
+whatever `ReadFrom` read, since both just set the same value — so you can use the config
+file for the common case and override in code for anything unusual.
+
+Level names match `LogLevel`'s own members (`Trace`, `Debug`, `Information`, `Warning`,
+`Error`, `Critical`, `None`) — note that `Verbose` and `Fatal` aren't among them; use
+`Trace` and `Critical` instead. An unrecognized level name throws at startup with the list of valid names, rather than
+silently falling back to a default — a typo in a config file is much easier to miss than
+a clear failure the moment the app starts.
+
+Sinks, enrichers, and sampling stay explicit in code via the fluent builder above — the
+config file only drives verbosity, which keeps what's actually wired up to your app
+fully visible and discoverable in one place rather than split across code and JSON.
 
 ---
 
@@ -175,6 +220,12 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 ---
 
 ## Release notes
+
+### v1.1.0
+- **Added: appsettings.json MinimumLevel configuration** — `builder.ReadFrom(configuration)` binds `MinimumLevel:Default` and `MinimumLevel:Override:<category>` from an `IConfiguration` section (see "Configuration (appsettings.json)" above). Mixes freely with code-based `MinimumLevel()`/`MinimumLevelFor()` — whichever call runs later in the fluent chain wins for a given category.
+- An unrecognized level name throws `InvalidOperationException` at startup with the offending section path and value — a config typo fails fast rather than being silently ignored.
+- Deliberately scoped to minimum levels only; sinks, enrichers and sampling remain code-only. No effect on the standard ASP.NET Core `Logging:LogLevel` section, and no hot-path/performance impact — it runs once at startup, before `BuildLogger()`.
+- 576 tests passing (288 per TFM, net9.0 and net10.0), including 11 new tests for this feature.
 
 ### v1.0.11
 - **Capacity is now one shared budget across all stripes** — a single global occupancy counter gates every stripe combined, instead of splitting an even slice to each. Whichever stripe(s) actually receive traffic can use the whole configured budget, even under a burst that concentrates onto just a few of them (common under .NET ThreadPool thread growth). Verified zero drops across Producers=1/8/32 on both a 2-core CI runner and a 20-core workstation.

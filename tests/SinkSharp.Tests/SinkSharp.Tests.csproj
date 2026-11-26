@@ -15,6 +15,8 @@
     <PackageReference Include="xunit.v3" Version="4.0.3" />
     <PackageReference Include="FluentAssertions" Version="8.11.0" />
     <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.3.14" />
+    <!-- ConfigurationBuilder / AddInMemoryCollection, for SinkSharpConfigurationExtensionsTests -->
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.15" />
     
   </ItemGroup>
 

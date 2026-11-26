@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace SinkSharp.Core.Pipeline;
 
 /// <summary>
-/// Parses and caches message templates — same approach as Serilog.
+/// Parses and caches message templates.
 /// "Order {OrderId} placed by {UserId}" → ["OrderId", "UserId"]
 ///
 /// First call: parse the template, store result.

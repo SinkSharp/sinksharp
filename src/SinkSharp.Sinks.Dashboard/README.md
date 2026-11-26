@@ -68,7 +68,11 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard");
 ```
 
 Merges log streams from all replicas into one dashboard view — no sticky sessions needed.
-Safe to reuse your existing Redis — SinkSharp uses its own channel prefix.
+Safe to reuse your existing Redis: session cache, distributed cache, and rate limiting
+use different key patterns than the SignalR backplane. If other SignalR apps share the
+same Redis instance, give each its own `ChannelPrefix` (shown above) so their backplanes
+don't collide — that's a standard SignalR setting, not something SinkSharp configures
+for you.
 
 ### Persistent, shared history (Redis Streams) — optional
 

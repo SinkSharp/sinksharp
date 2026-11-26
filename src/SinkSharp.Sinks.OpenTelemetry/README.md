@@ -138,10 +138,16 @@ See [SinkSharp.OpenTelemetrySample](../../samples/SinkSharp.OpenTelemetrySample)
 
 | Package | Version | Purpose |
 |---|---|---|
-| `SinkSharp.Core` | ≥1.0.10 | LogEvent, ISink, enricher pipeline |
+| `SinkSharp.Core` | ≥1.0.11 | LogEvent, ISink, enricher pipeline |
 | `OpenTelemetry.Extensions.Hosting` | 1.20.1 | `AddSinkSharpTracing()` registration |
 
 ## Release notes
+
+### v1.0.2
+- Internal `ProtoWriter` now builds each Protobuf message in an `ArrayPool<byte>`-rented buffer instead of a `List<byte>` materialized to a throwaway array at every nesting level — fewer allocations per flush, no wire-format or public API change
+- Nested messages (`ResourceLogs`/`ScopeLogs`/`LogRecord`/`KeyValue`/`AnyValue`) are embedded by copying the child writer's bytes directly into the parent once; strings are UTF-8-encoded straight into the buffer
+- Verified against Grafana Loki: Info and Error severity records both round-trip with correct `severity_number`/`severity_text` and all attributes intact
+- 576 tests passing (288 per TFM, net9.0 and net10.0)
 
 ### v1.0.1
 - Binary Protobuf field numbers aligned with the current opentelemetry-proto spec — verified with Grafana Loki, Jaeger and the OTel Collector

@@ -1,3 +1,30 @@
+## [SinkSharp.Core 1.1.0] — 2026-11-25 — appsettings.json MinimumLevel configuration
+
+### Added
+- **`SinkSharpBuilder.ReadFrom(IConfiguration, sectionName = "SinkSharp")`** — binds `MinimumLevel:Default` and `MinimumLevel:Override:<category>` from `appsettings.json` (or any other `IConfiguration` source), so the minimum level most teams actually need to change — turning down framework noise, or bumping one category to `Debug` while debugging an issue — can be adjusted without a redeploy.
+- Mixes freely with the existing code-based `MinimumLevel()`/`MinimumLevelFor()` calls — both write into the same category-level dictionary `SinkSharpBuilder` already used, so for any given category, whichever call runs later in the fluent chain wins. This matches Serilog's own mixing behavior between `ReadFrom.Configuration` and `MinimumLevel.Override` in code.
+- An unrecognized level name throws `InvalidOperationException` at startup, naming the offending section path and the invalid value, together with the list of valid `LogLevel` names (`Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical`, `None`) — a config typo fails fast rather than being silently ignored.
+- 11 new unit tests covering `Default` and `Override` individually and combined, a custom section name, an absent section being a safe no-op, both mixing orders (code-after-config and config-after-code), invalid level names for both `Default` and `Override`, and null-argument guards.
+
+### Notes
+- **Deliberately scoped to minimum levels only.** This is not a full Serilog-style `ReadFrom.Configuration` — sinks, enrichers and sampling remain code-only via the fluent builder, by design. It also does not read the standard ASP.NET Core `Logging:LogLevel` section; SinkSharp's level configuration is entirely separate from that.
+- No hot-path or benchmark impact — `ReadFrom()` runs once at startup, before `BuildLogger()`, writing into the same dictionary any other builder call already uses.
+- 576 tests passing (288 per TFM, across net9.0 and net10.0).
+
+---
+
+## [SinkSharp.Sinks.OpenTelemetry 1.0.2] — 2026-11-25 — Fewer allocations in the OTLP Protobuf writer
+
+### Changed
+- The internal Protobuf writer (`ProtoWriter`) now builds each message — `ResourceLogs`, `ScopeLogs`, `LogRecord`, `KeyValue`, `AnyValue` — in a buffer rented from `ArrayPool<byte>`, replacing a `List<byte>` that was materialized to a throwaway `byte[]` at every level of the nested-message tree. A nested message is now embedded by copying the child writer's bytes directly into the parent once (instead of a `ToArray()` copy followed by an `AddRange()` copy), and strings are UTF-8-encoded directly into the buffer instead of through an intermediate per-string `byte[]`.
+- No wire-format or public API change — `OtlpLogSink` and `OtlpLogSinkOptions` are unaffected, and the bytes placed on the wire are identical to before.
+
+### Verified
+- Against Grafana Loki, with the real `SinkSharp.OpenTelemetrySample`: both an Info-level record (`severity_number: 9` / `severity_text: INFO`) and an Error-level record (`severity_number: 17` / `severity_text: ERROR`) round-tripped correctly, with body text and all attributes (`AppName`, `Environment`, `MachineName`, `code.namespace`, `service.name`, `service.version`, etc.) intact.
+- 576 tests passing (288 per TFM, across net9.0 and net10.0).
+
+---
+
 ## [SinkSharp.Core 1.0.11] — 2026-11-23 — Shutdown-drain correctness, queue concurrency fixes, and hardening
 
 ### Fixed

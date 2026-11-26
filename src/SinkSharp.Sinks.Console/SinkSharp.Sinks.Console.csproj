@@ -16,7 +16,7 @@
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
 v1.0.1 — Added showFullCategory and showSourceContext parameters; compatible with Core 1.0.5
-• showFullCategory: true — full namespace like Serilog {SourceContext}
+• showFullCategory: true — full namespace instead of just the last segment
 • showSourceContext: true — include full category in properties line
 • Gains per-sink minimum level via Core 1.0.5: WriteTo(new ColoredConsoleSink(), minLevel: LogLevel.Debug)
 v1.0.0 — Initial release
