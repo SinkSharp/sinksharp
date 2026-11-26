@@ -428,7 +428,7 @@ builder.Services.AddSinkSharpTracing(otlpOptions, tracing => tracing
 
 Every log record arrives at your backend carrying `CorrelationId`, `UserId`, `RequestPath`, `ElapsedMs`, `Environment`, and `MachineName` as structured OTel attributes — stamped in-process before export. PII masking runs before the sink sees the event, so sensitive data never leaves the application. Ready to query in Grafana, Jaeger, or Datadog without any additional configuration.
 
-As of v1.0.2, the binary Protobuf writer builds each OTLP message in a pooled `ArrayPool<byte>` buffer instead of a `List<byte>` copied to a throwaway array at every nesting level — fewer allocations per flush, same wire format.
+As of v1.0.3, the binary Protobuf writer builds each OTLP message in a pooled `ArrayPool<byte>` buffer instead of a `List<byte>` copied to a throwaway array at every nesting level — fewer allocations per flush, same wire format.
 
 See [SinkSharp.Sinks.OpenTelemetry](src/SinkSharp.Sinks.OpenTelemetry) for the full reference and [SinkSharp.OpenTelemetrySample](samples/SinkSharp.OpenTelemetrySample) for a working Docker Compose setup.
 
