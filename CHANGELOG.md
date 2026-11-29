@@ -1,3 +1,18 @@
+## [SinkSharp.Core 1.2.0] — 2026-11-29 — Static properties, ambient-property docs, and request-logging middleware
+
+### Added
+- **`SinkSharpBuilder.WithProperty(key, value)`** — stamps a fixed key/value pair on every log event (an app name, a region, a deployment slot), without writing a custom `IEnricher`. The value is captured once at registration and never re-evaluated — zero per-event cost beyond the one dictionary write every enricher already performs.
+- **`app.UseSinkSharpRequestLogging(opts => ...)`** — logs one structured summary line per HTTP request (method, path, status code, elapsed time). Logged in a `finally` block, so the summary is emitted even when the pipeline throws — the exception is attached to the log event and also rethrown, so existing exception handling still runs. Configurable via `SinkSharpRequestLoggingOptions`: `MessageTemplate`, `GetLevel` (default: `Error` on exception or 5xx, else `Information`), `IncludeQueryInRequestPath` (default `false`), and `EnrichDiagnosticContext` for attaching extra one-off properties (TraceId, UserAgent, etc.) to just the summary event via the existing `BeginScope` mechanism.
+- New unit tests for both features (`StaticPropertyEnricherTests`, `RequestLoggingMiddlewareTests`).
+
+### Documentation
+- **Documented and tested `ISinkSharpLogger.PushProperty(key, value)` and the standard `ILogger.BeginScope(...)` pattern for ambient properties — no code change.** Both were already implemented (an `AsyncLocal`-backed scope stack, read on the caller thread per log call) but had zero README coverage and zero test coverage prior to this release. See "Ambient properties with PushProperty / BeginScope" in `src/SinkSharp.Core/README.md`.
+
+### Notes
+- No breaking changes — safe to upgrade from 1.1.0.
+
+---
+
 ## [SinkSharp.Core 1.1.0] — 2026-11-25 — appsettings.json MinimumLevel configuration
 
 ### Added

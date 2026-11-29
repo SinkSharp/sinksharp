@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Description>High-performance structured logging for .NET 9 and .NET 10. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, appsettings.json minimum-level configuration, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 dotnet10 sinksharp correlation requestid usercontext middleware configuration appsettings</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,9 +15,16 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.2.0 — Static properties, ambient property docs, and request-logging middleware
+• Added: SinkSharpBuilder.WithProperty(key, value) — stamps a fixed key/value pair on every log event, captured once at registration, with zero per-event re-evaluation cost
+• Added: app.UseSinkSharpRequestLogging(opts =&gt; ...) — logs one structured summary line per HTTP request (method, path, status code, elapsed time); runs in a finally block so the summary is still emitted when the pipeline throws; opts.GetLevel, opts.MessageTemplate, opts.IncludeQueryInRequestPath, and opts.EnrichDiagnosticContext (diag, httpContext) =&gt; ... are all configurable
+• Documented and tested (previously undocumented): ISinkSharpLogger.PushProperty(key, value) and the standard ILogger.BeginScope(...) pattern — both already shipped ambient-property mechanisms (AsyncLocal-backed, caller-thread read per log call) that attach one or more properties to every log call made while the scope is active; see "Ambient properties with PushProperty / BeginScope" in the README
+• No breaking changes — safe to upgrade from 1.1.0
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+
 v1.1.0 — appsettings.json MinimumLevel configuration
 • Added: SinkSharpBuilder.ReadFrom(IConfiguration, sectionName = "SinkSharp") — binds MinimumLevel:Default and MinimumLevel:Override:&lt;category&gt; from appsettings.json (or any IConfiguration source) without a redeploy
-• Mixes freely with code-based MinimumLevel()/MinimumLevelFor() — both write into the same category-level dictionary, so whichever call runs later in the fluent chain wins for a given category, MinimumLevel.Override
+• Mixes freely with code-based MinimumLevel()/MinimumLevelFor() — both write into the same category-level dictionary, so whichever call runs later in the fluent chain wins for a given category
 • An unrecognized level name throws InvalidOperationException at startup, naming the bad section path and the value, with the list of valid level names — a config typo fails fast instead of silently falling back
 • Deliberately scoped to MinimumLevel only — sinks, enrichers and sampling stay code-only via the fluent builder; this does not read the standard ASP.NET Core Logging:LogLevel section
 • No hot-path impact: ReadFrom() runs once at startup before BuildLogger(), same as any other builder call
