@@ -1,19 +1,34 @@
+## [SinkSharp.Core 1.2.0] — 2026-11-29 — Static properties, ambient-property docs, and request-logging middleware
+
+### Added
+- **`SinkSharpBuilder.WithProperty(key, value)`** — stamps a fixed key/value pair on every log event (an app name, a region, a deployment slot), without writing a custom `IEnricher`. The value is captured once at registration and never re-evaluated — zero per-event cost beyond the one dictionary write every enricher already performs.
+- **`app.UseSinkSharpRequestLogging(opts => ...)`** — logs one structured summary line per HTTP request (method, path, status code, elapsed time). Logged in a `finally` block, so the summary is emitted even when the pipeline throws — the exception is attached to the log event and also rethrown, so existing exception handling still runs. Configurable via `SinkSharpRequestLoggingOptions`: `MessageTemplate`, `GetLevel` (default: `Error` on exception or 5xx, else `Information`), `IncludeQueryInRequestPath` (default `false`), and `EnrichDiagnosticContext` for attaching extra one-off properties (TraceId, UserAgent, etc.) to just the summary event via the existing `BeginScope` mechanism.
+- New unit tests for both features (`StaticPropertyEnricherTests`, `RequestLoggingMiddlewareTests`).
+
+### Documentation
+- **Documented and tested `ISinkSharpLogger.PushProperty(key, value)` and the standard `ILogger.BeginScope(...)` pattern for ambient properties — no code change.** Both were already implemented (an `AsyncLocal`-backed scope stack, read on the caller thread per log call) but had zero README coverage and zero test coverage prior to this release. See "Ambient properties with PushProperty / BeginScope" in `src/SinkSharp.Core/README.md`.
+
+### Notes
+- No breaking changes — safe to upgrade from 1.1.0.
+
+---
+
 ## [SinkSharp.Core 1.1.0] — 2026-11-25 — appsettings.json MinimumLevel configuration
 
 ### Added
 - **`SinkSharpBuilder.ReadFrom(IConfiguration, sectionName = "SinkSharp")`** — binds `MinimumLevel:Default` and `MinimumLevel:Override:<category>` from `appsettings.json` (or any other `IConfiguration` source), so the minimum level most teams actually need to change — turning down framework noise, or bumping one category to `Debug` while debugging an issue — can be adjusted without a redeploy.
-- Mixes freely with the existing code-based `MinimumLevel()`/`MinimumLevelFor()` calls — both write into the same category-level dictionary `SinkSharpBuilder` already used, so for any given category, whichever call runs later in the fluent chain wins. This matches Serilog's own mixing behavior between `ReadFrom.Configuration` and `MinimumLevel.Override` in code.
+- Mixes freely with the existing code-based `MinimumLevel()`/`MinimumLevelFor()` calls — both write into the same category-level dictionary `SinkSharpBuilder` already used, so for any given category, whichever call runs later in the fluent chain wins.
 - An unrecognized level name throws `InvalidOperationException` at startup, naming the offending section path and the invalid value, together with the list of valid `LogLevel` names (`Trace`, `Debug`, `Information`, `Warning`, `Error`, `Critical`, `None`) — a config typo fails fast rather than being silently ignored.
 - 11 new unit tests covering `Default` and `Override` individually and combined, a custom section name, an absent section being a safe no-op, both mixing orders (code-after-config and config-after-code), invalid level names for both `Default` and `Override`, and null-argument guards.
 
 ### Notes
-- **Deliberately scoped to minimum levels only.** This is not a full Serilog-style `ReadFrom.Configuration` — sinks, enrichers and sampling remain code-only via the fluent builder, by design. It also does not read the standard ASP.NET Core `Logging:LogLevel` section; SinkSharp's level configuration is entirely separate from that.
+- **Deliberately scoped to minimum levels only.** This is not a full external-configuration system — sinks, enrichers and sampling remain code-only via the fluent builder, by design. It also does not read the standard ASP.NET Core `Logging:LogLevel` section; SinkSharp's level configuration is entirely separate from that.
 - No hot-path or benchmark impact — `ReadFrom()` runs once at startup, before `BuildLogger()`, writing into the same dictionary any other builder call already uses.
 - 576 tests passing (288 per TFM, across net9.0 and net10.0).
 
 ---
 
-## [SinkSharp.Sinks.OpenTelemetry 1.0.2] — 2026-11-25 — Fewer allocations in the OTLP Protobuf writer
+## [SinkSharp.Sinks.OpenTelemetry 1.0.3] — 2026-11-26 — Fewer allocations in the OTLP Protobuf writer
 
 ### Changed
 - The internal Protobuf writer (`ProtoWriter`) now builds each message — `ResourceLogs`, `ScopeLogs`, `LogRecord`, `KeyValue`, `AnyValue` — in a buffer rented from `ArrayPool<byte>`, replacing a `List<byte>` that was materialized to a throwaway `byte[]` at every level of the nested-message tree. A nested message is now embedded by copying the child writer's bytes directly into the parent once (instead of a `ToArray()` copy followed by an `AddRange()` copy), and strings are UTF-8-encoded directly into the buffer instead of through an intermediate per-string `byte[]`.
