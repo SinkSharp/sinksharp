@@ -1,3 +1,4 @@
+using System;
 using Microsoft.AspNetCore.Builder;
 
 namespace SinkSharp.Core.Middleware;
@@ -19,4 +20,27 @@ public static class ApplicationBuilderExtensions
     /// </summary>
     public static IApplicationBuilder UseSinkSharp(this IApplicationBuilder app)
         => app.UseMiddleware<SinkSharpCorrelationMiddleware>();
+
+    /// <summary>
+    /// Adds the SinkSharp request-logging middleware to the pipeline. Logs one structured
+    /// summary line per request (method, path, status code, elapsed time).
+    ///
+    /// <code>
+    /// app.UseSinkSharpRequestLogging(opts =>
+    /// {
+    ///     opts.EnrichDiagnosticContext = (diag, httpCtx) =>
+    ///     {
+    ///         diag.Set("UserAgent", httpCtx.Request.Headers.UserAgent.ToString());
+    ///     };
+    /// });
+    /// </code>
+    /// </summary>
+    public static IApplicationBuilder UseSinkSharpRequestLogging(
+        this IApplicationBuilder app,
+        Action<SinkSharpRequestLoggingOptions>? configure = null)
+    {
+        var options = new SinkSharpRequestLoggingOptions();
+        configure?.Invoke(options);
+        return app.UseMiddleware<SinkSharpRequestLoggingMiddleware>(options);
+    }
 }

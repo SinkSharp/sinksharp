@@ -165,6 +165,19 @@ public sealed class SinkSharpBuilder
     public SinkSharpBuilder WithElapsedTime(Microsoft.AspNetCore.Http.IHttpContextAccessor accessor)
         => AddEnricher(new ElapsedTimeEnricher(accessor));
 
+    /// <summary>
+    /// Adds the <see cref="Enrichers.StaticPropertyEnricher"/> to stamp a fixed key/value pair
+    /// on every log event. The value is captured once, at registration time — use this to tag
+    /// every log line from an app or component with a constant identifier.
+    ///
+    /// <code>
+    /// .WithProperty("Application", "Campaign.Api")
+    /// .WithProperty("Region", "APAC")
+    /// </code>
+    /// </summary>
+    public SinkSharpBuilder WithProperty(string key, object? value)
+        => AddEnricher(new StaticPropertyEnricher(key, value));
+
     /// <summary>Adds a custom enricher to the pipeline.</summary>
     public SinkSharpBuilder WithEnricher(IEnricher enricher)
         => AddEnricher(enricher);

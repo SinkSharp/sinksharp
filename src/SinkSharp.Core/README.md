@@ -106,6 +106,7 @@ where `IHttpContextAccessor` works.
 | User context (custom claims) | `.WithUserContext(claims: ["userId", "personaId", "solutionName"])` | Web API only | Uses your actual JWT claim type names as property names |
 | Request path | `.WithRequestPath()` / `AddSinkSharpRequestPath()` | Web API only | `HttpMethod`, `RequestPath` |
 | Elapsed time | `.WithElapsedTime()` / `AddSinkSharpElapsedTime()` | Web API only | `ElapsedMs` — requires `app.UseSinkSharp()` |
+| Static property | `.WithProperty(key, value)` | All | A fixed key/value stamped on every event — captured once at registration |
 | Filter | `.Filter(predicate)` | All | Drops events before enqueue — zero allocation for dropped events |
 | Custom | `.WithEnricher(e)` | All | Whatever `IEnricher` adds |
 | Custom conditional | `.WithEnricher(e, when: pred)` | All | Runs only when predicate returns true |
@@ -133,6 +134,100 @@ builder.Services.AddSinkSharp(options => options
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSinkSharpUserContext(claims: ["userId", "personaId", "solutionName"]);
 ```
+
+### Fixed properties on every event
+
+`.WithProperty(key, value)` is a one-line way to stamp a constant key/value pair on every
+log event — an app name, a region, a deployment slot — without writing a custom `IEnricher`.
+The value is captured once, at registration time, and never re-evaluated:
+
+```csharp
+builder.Services.AddSinkSharp(options => options
+    .WithProperty("Application", "Campaign.Api")
+    .WithProperty("Region", "APAC"));
+```
+
+### Ambient properties with `PushProperty` / `BeginScope`
+
+For values that vary per call site rather than being fixed for the whole app, use
+`PushProperty` (or the standard `ILogger.BeginScope(...)` pattern) to attach one or more
+properties to every log call made while the scope is active — handy for tagging a batch
+job run, a background work item, or a block of related calls with a shared identifier:
+
+```csharp
+using (logger.PushProperty("TenantId", tenantId))
+{
+    logger.LogInformation("Processing order {OrderId}", orderId);
+    logger.LogInformation("Order {OrderId} shipped", orderId);
+    // Both lines above carry TenantId automatically.
+}
+
+// The standard Microsoft.Extensions.Logging pattern also works:
+using (logger.BeginScope(new Dictionary<string, object?> { ["BatchId"] = batchId }))
+{
+    logger.LogInformation("Row {RowNumber} processed", rowNumber);
+}
+```
+
+> **In a DI (ASP.NET Core) app:** `BeginScope` works on any injected `ILogger<T>` — it's
+> part of the standard `ILogger` interface. `PushProperty` does not: it's declared on
+> `ISinkSharpLogger`, and the generic `ILogger<T>` that dependency injection hands you is
+> `Microsoft.Extensions.Logging`'s own wrapper type, which doesn't expose it. To call
+> `PushProperty` in a DI app, resolve the logger via `ILoggerFactory` instead and cast:
+>
+> ```csharp
+> var log = (ISinkSharpLogger)loggerFactory.CreateLogger("Batch");
+> using (log.PushProperty("BatchId", batchId))
+> {
+>     log.LogInformation("Row {RowNumber} processed", rowNumber);
+> }
+> ```
+>
+> Outside DI — e.g. `builder.BuildLogger("MyApp")` from the Quick start above — the
+> returned logger already implements `ISinkSharpLogger`, so `PushProperty` just works.
+
+Scopes nest (an inner `PushProperty`/`BeginScope` adds to, rather than replaces, an outer
+one) and are read on the caller thread per log call, so they compose safely across nested
+`using` blocks and async call chains within the same logical call context.
+
+---
+
+## Request logging
+
+`app.UseSinkSharpRequestLogging(...)` logs one structured summary line per HTTP request
+(method, path, status code, elapsed time), so you get consistent request-level visibility
+without every endpoint needing its own logging code.
+
+```csharp
+app.UseSinkSharpRequestLogging(opts =>
+{
+    // Customize the message template (default shown):
+    opts.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {ElapsedMs}ms";
+
+    // Pick the level per request (default: Error on exception or 5xx, else Information):
+    opts.GetLevel = (httpContext, elapsedMs, exception) =>
+        exception is not null || httpContext.Response.StatusCode >= 500
+            ? LogLevel.Error
+            : LogLevel.Information;
+
+    // Attach extra one-off properties to just the summary line:
+    opts.EnrichDiagnosticContext = (diag, httpContext) =>
+    {
+        diag.Set("TraceId", httpContext.TraceIdentifier);
+        diag.Set("UserAgent", httpContext.Request.Headers.UserAgent.ToString());
+    };
+
+    // Include the query string in the logged RequestPath (default: false):
+    opts.IncludeQueryInRequestPath = true;
+});
+```
+
+The summary line is logged in a `finally` block, so it's emitted even when the request
+pipeline throws — the exception is attached to the log event and also rethrown, so your
+existing exception handling (a global error handler, for example) still runs unaffected.
+
+Properties set via `EnrichDiagnosticContext` are attached only to that one request's
+summary event, using the same `BeginScope` mechanism as [ambient properties](#ambient-properties-with-pushproperty--beginscope) above — no dedicated `IEnricher` required.
 
 ---
 
@@ -220,6 +315,12 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 ---
 
 ## Release notes
+
+### v1.2.0
+- **Added: `.WithProperty(key, value)`** — stamps a fixed key/value pair on every log event. The value is captured once at registration and never re-evaluated — zero per-event cost beyond the one dictionary write every enricher already performs.
+- **Added: `app.UseSinkSharpRequestLogging(opts => ...)`** — logs one structured summary line per HTTP request (method, path, status code, elapsed time). Logged in a `finally` block, so it's emitted even when the pipeline throws; the exception is attached and also rethrown. `opts.MessageTemplate`, `opts.GetLevel`, `opts.IncludeQueryInRequestPath`, and `opts.EnrichDiagnosticContext` are all configurable — see "Request logging" above.
+- **Documented and tested (no code change — this already shipped):** `ISinkSharpLogger.PushProperty(key, value)` and the standard `ILogger.BeginScope(...)` pattern for ambient properties. Both were implemented but undocumented prior to this release — see "Ambient properties with PushProperty / BeginScope" above.
+- No breaking changes — safe to upgrade from 1.1.0.
 
 ### v1.1.0
 - **Added: appsettings.json MinimumLevel configuration** — `builder.ReadFrom(configuration)` binds `MinimumLevel:Default` and `MinimumLevel:Override:<category>` from an `IConfiguration` section (see "Configuration (appsettings.json)" above). Mixes freely with code-based `MinimumLevel()`/`MinimumLevelFor()` — whichever call runs later in the fluent chain wins for a given category.
