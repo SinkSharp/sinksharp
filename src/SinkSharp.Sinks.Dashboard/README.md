@@ -11,8 +11,8 @@ Add [SinkSharp.Sinks.Dashboard.Redis](https://www.nuget.org/packages/SinkSharp.S
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.9
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.0.5
+dotnet add package SinkSharp.Core
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.1.0
 ```
 
 ---
@@ -331,7 +331,7 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 - First stable release — API surface unchanged from `1.0.6-preview`
 - Bearer JWT mode: live logs stream without a page refresh — `accessTokenFactory` reads the JWT live on every reconnect
 - SignalR connection start-up refined for all auth modes
-- All 6 auth modes validated in production
+- All 6 auth modes validated end-to-end
 
 ### v1.0.6-preview
 - Bearer auth token input bar with JWT expiry detection
