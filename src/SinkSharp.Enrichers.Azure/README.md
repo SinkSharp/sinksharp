@@ -10,7 +10,7 @@ Reads environment variables **once at startup** — zero runtime cost per event.
 ## Install
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.9
+dotnet add package SinkSharp.Core
 dotnet add package SinkSharp.Enrichers.Azure --version 1.0.0
 ```
 

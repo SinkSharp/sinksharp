@@ -8,7 +8,7 @@ Coloured console sink for [SinkSharp](https://www.nuget.org/packages/SinkSharp.C
 ## Install
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.0.9
+dotnet add package SinkSharp.Core
 dotnet add package SinkSharp.Sinks.Console --version 1.0.1
 ```
 
