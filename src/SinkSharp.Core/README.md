@@ -9,7 +9,7 @@ Fast structured logging pipeline for .NET 9 and .NET 10.
 ## Installation
 
 ```bash
-dotnet add package SinkSharp.Core --version 1.1.0
+dotnet add package SinkSharp.Core --version 1.2.0
 ```
 
 ---
@@ -222,6 +222,24 @@ app.UseSinkSharpRequestLogging(opts =>
 });
 ```
 
+> **Placement matters for the logged `StatusCode` on an unhandled exception.** This
+> middleware reads `context.Response.StatusCode` in a `finally` block right as it
+> rethrows, so it only sees a response status set by something *inside* it (closer to
+> your endpoints) — not by an exception-handling middleware registered *outside* it
+> (closer to the start of the pipeline). The `Level` is unaffected either way, since
+> `GetLevel`'s `exception is not null` check fires regardless of status code — but if
+> you want the final `StatusCode` in the summary line to read `500` rather than
+> whatever it was before the exception (typically `200`), register
+> `app.UseSinkSharpRequestLogging()` **after** `app.UseExceptionHandler(...)`
+> (production) so the handler's `500` is already set by the time this middleware's
+> `_next(context)` call returns normally. In Development, ASP.NET Core auto-registers
+> the Developer Exception Page *before* any of your own `app.Use...` calls, so it will
+> always sit outside this middleware — the summary line's `StatusCode` for an
+> unhandled exception will show the pre-exception value there regardless of where you
+> place this call. This is standard ASP.NET Core middleware-ordering behavior, not
+> specific to SinkSharp — the same caveat applies to any request-logging middleware
+> that reads the response status in a `finally` block.
+
 The summary line is logged in a `finally` block, so it's emitted even when the request
 pipeline throws — the exception is attached to the log event and also rethrown, so your
 existing exception handling (a global error handler, for example) still runs unaffected.
@@ -320,6 +338,7 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 - **Added: `.WithProperty(key, value)`** — stamps a fixed key/value pair on every log event. The value is captured once at registration and never re-evaluated — zero per-event cost beyond the one dictionary write every enricher already performs.
 - **Added: `app.UseSinkSharpRequestLogging(opts => ...)`** — logs one structured summary line per HTTP request (method, path, status code, elapsed time). Logged in a `finally` block, so it's emitted even when the pipeline throws; the exception is attached and also rethrown. `opts.MessageTemplate`, `opts.GetLevel`, `opts.IncludeQueryInRequestPath`, and `opts.EnrichDiagnosticContext` are all configurable — see "Request logging" above.
 - **Documented and tested (no code change — this already shipped):** `ISinkSharpLogger.PushProperty(key, value)` and the standard `ILogger.BeginScope(...)` pattern for ambient properties. Both were implemented but undocumented prior to this release — see "Ambient properties with PushProperty / BeginScope" above.
+- 608 tests passing (304 per TFM, net9.0 and net10.0), including 16 new tests for this release.
 - No breaking changes — safe to upgrade from 1.1.0.
 
 ### v1.1.0
