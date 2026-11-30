@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.OpenTelemetry</PackageId>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,7 +20,7 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
-v1.0.2 — Fewer allocations in the OTLP Protobuf writer
+v1.0.3 — Fewer allocations in the OTLP Protobuf writer
 
 • Changed: the internal Protobuf writer (ProtoWriter) now builds each message in a buffer
   rented from ArrayPool&lt;byte&gt;, instead of a List&lt;byte&gt; materialized to a throwaway

@@ -143,7 +143,7 @@ See [SinkSharp.OpenTelemetrySample](../../samples/SinkSharp.OpenTelemetrySample)
 
 ## Release notes
 
-### v1.0.2
+### v1.0.3
 - Internal `ProtoWriter` now builds each Protobuf message in an `ArrayPool<byte>`-rented buffer instead of a `List<byte>` materialized to a throwaway array at every nesting level — fewer allocations per flush, no wire-format or public API change
 - Nested messages (`ResourceLogs`/`ScopeLogs`/`LogRecord`/`KeyValue`/`AnyValue`) are embedded by copying the child writer's bytes directly into the parent once; strings are UTF-8-encoded straight into the buffer
 - Verified against Grafana Loki: Info and Error severity records both round-trip with correct `severity_number`/`severity_text` and all attributes intact
