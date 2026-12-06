@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.Kafka</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,6 +20,11 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
+v1.0.1 — Third-party notices and documentation fixes
+• Added third-party license notices for Confluent.Kafka (Apache-2.0) and its native librdkafka dependency (2-clause BSD) — both in the package README's new "Third-party notices" section and in a new NOTICE.txt packed into the nupkg
+• Fixed the Dependencies table's SinkSharp.Core version requirement: ≥ 1.2.0 → ≥ 1.2.1
+• Docs-only release — no code changes
+
 v1.0.0 — Initial release
 • KafkaLogSink — publishes log events as JSON (same CLEF-like shape as SinkSharp.Sinks.File) to a Kafka topic via Confluent.Kafka
 • Acks and EnableIdempotence default to the strongest setting (All / on) — the only combination idempotence supports; constructing the sink with an incompatible combination throws a clear ArgumentException instead of failing inside librdkafka. Configurable CompressionType; per-event partition key falls back through CorrelationId, then the active Activity's trace ID, then EventId (always present) so related events land on one partition whenever there's any correlation data at all
@@ -48,6 +53,7 @@ See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANG
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="icon.png" Pack="true" PackagePath="\" />
+    <None Include="NOTICE.txt" Pack="true" PackagePath="" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Confluent.Kafka" Version="2.16.0" />

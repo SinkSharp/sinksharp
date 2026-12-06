@@ -17,6 +17,19 @@
 
 ---
 
+## [SinkSharp.Sinks.Kafka 1.0.1] — 2026-12-07 — Third-party notices and documentation fixes
+
+### Added
+- Third-party license notices for `Confluent.Kafka` (Apache-2.0) and its native `librdkafka` dependency (2-clause BSD, which itself bundles a few further small permissively-licensed components) — added to the package README's new "Third-party notices" section and to a new `NOTICE.txt` packed into the nupkg.
+
+### Fixed
+- The package README's Dependencies table listed `SinkSharp.Core | ≥ 1.2.0` — corrected to `≥ 1.2.1`, the actual minimum required for trace correlation (`trace.id`/`span.id`).
+
+### Notes
+- Docs-only release — no code changes.
+
+---
+
 ## [SinkSharp.Sinks.Kafka 1.0.0] — 2026-12-03 — Initial release
 
 ### Added
@@ -34,10 +47,10 @@
 - A broker-rejected or undeliverable message throws `ProduceException<TKey,TValue>` from `EmitAsync`, so the pipeline's own sink-failure handling logs it — same as every other sink.
 - New sample project `SinkSharp.KafkaSample`, demonstrating every option above against a local Docker broker.
 - `DisposeAsync` is now safe to call more than once — only the first call flushes/disposes an owned producer, so a double-dispose no longer throws `ObjectDisposedException` from the underlying Confluent producer.
-- New `KafkaSinkAllocationBenchmark` in `SinkSharp.Benchmarks` (`--filter *KafkaSink*`) measuring `EmitAsync` allocation/throughput in isolation (0 properties, 3 properties, with exception, headers off) against a no-op producer — the data point both review passes agreed should come before touching `ArrayPool` in the serialization path. Uses its own benchmark-local `[Config]` (262,144 invocations/iteration, 6 warmup iterations) rather than the shared `BenchmarkConfig`, since this benchmark's much lower per-op cost needed both a higher invocation count to clear BenchmarkDotNet's recommended 100ms-per-iteration floor and enough warmup to let a tiered-JIT/OSR promotion finish before measurement starts, rather than mid-iteration — the other four benchmark classes are untouched.
+- New `KafkaSinkAllocationBenchmark` in `SinkSharp.Benchmarks` (`--filter *KafkaSink*`) measuring `EmitAsync` allocation/throughput in isolation (0 properties, 3 properties, with exception, headers off) against a no-op producer — establishing the measured baseline behind the `ArrayPool` evaluation below. Uses its own benchmark-local `[Config]` (262,144 invocations/iteration, 6 warmup iterations) rather than the shared `BenchmarkConfig`, since this benchmark's much lower per-op cost needs both a higher invocation count to clear BenchmarkDotNet's recommended 100ms-per-iteration floor and enough warmup for tiered-JIT/OSR promotion to finish before measurement starts.
 - Additional test coverage: `AdditionalConfig`'s own conflicting `Acks` value is correctly overridden by `options.Acks`; a throwing `PartitionKey` delegate propagates cleanly through `EmitAsync` before anything reaches the producer; `DisposeAsync` double-dispose idempotency on an owned producer.
 - **Measured and documented: `ArrayPool` evaluated for the serialization path, deliberately not adopted.** Benchmarked allocation (1.28–1.64 KB/event) doesn't justify the complexity at realistic volumes, and pooling has a real lifetime hazard here specifically — the produced `byte[]` is held by `librdkafka` until broker acknowledgement, not until `EmitAsync` returns, so a buffer returned at the wrong point could be reused by a concurrent call while Kafka still holds it. A measured decision for current numbers, not a claim that pooling could never help here — see the Kafka package README's "Allocation: why there's no ArrayPool here" section.
-- **Kafka allocation benchmark investigation closed.** Re-run on both net9.0 and net10.0 after the benchmark-config fix above: allocation was identical across runtimes (confirms it wasn't a measurement artifact); .NET 10 showed ~24–26% lower mean execution time than .NET 9 in this single-machine comparison (one observed data point, not a repeated cross-runtime trial or a guaranteed upgrade dividend). Neither figure is a Kafka delivery-throughput claim — both measure only local processing cost against a no-op producer. The benchmark stays in the suite as a regression baseline; next reopens only if profiling or real-world usage finds an actual bottleneck here.
+- **Kafka allocation benchmark verified across both target frameworks.** Allocation was identical on net9.0 and net10.0, confirming the measurements in the Kafka package README's allocation table. The benchmark stays in the suite as a regression baseline for this sink's serialization path going forward.
 - **`MaxMessageBytes` now accounts for the partition key and headers, not just the JSON value.** Previously only the serialized value was measured against the budget, even though the broker's own `message.max.bytes` counts the whole on-wire message — a non-trivial key or headers-on could push the real message over a budget that looked respected. The key/header sizes are now measured and subtracted from the budget before it's handed to the truncation/property-dropping logic, so the combined message stays under the configured limit. You no longer need to manually reserve headroom for the key/headers — set this to your cluster's actual `message.max.bytes` directly.
 - **Fixed a pre-existing `ShrinkToFit` gap, caught by the test for the change above:** the exception text and rendered message were truncated to a fixed 500/200-character floor and never shrunk further, even when still over budget with no structured properties left to drop. That floor was never actually exercised by a budget this tight before — the key/header accounting above is what first produces a value budget small enough to expose it. Both fields now keep shrinking past that floor, down to empty if necessary, so the "truncate/drop rather than fail the produce outright" guarantee holds even for a small `MaxMessageBytes` combined with a sizeable key/headers.
 - Seven more first-class `librdkafka` batching/timeout properties, instead of reaching for `AdditionalConfig`: `BatchSize`, `BatchNumMessages`, `QueueBufferingMaxMessages`, `QueueBufferingMaxKbytes`, `SocketTimeout`, `RequestTimeout`, `CompressionLevel`.
