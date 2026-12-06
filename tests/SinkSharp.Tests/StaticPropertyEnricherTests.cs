@@ -13,11 +13,11 @@ public sealed class StaticPropertyEnricherTests
     [Fact]
     public void Enrich_StampsConfiguredKeyAndValue()
     {
-        var enricher = new StaticPropertyEnricher("Application", "Campaign.Api");
+        var enricher = new StaticPropertyEnricher("Application", "AppName.Api");
         var logEvent = new LogEvent(LogLevel.Information, "msg", [], null, null);
         enricher.Enrich(logEvent, new TestPropertyBag(logEvent));
 
-        logEvent.Properties["Application"].Should().Be("Campaign.Api");
+        logEvent.Properties["Application"].Should().Be("AppName.Api");
     }
 
     [Fact]
@@ -59,14 +59,14 @@ public sealed class StaticPropertyEnricherTests
         var sink     = new CaptureSink(captured);
 
         var builder = SinkSharpBuilder.Create()
-            .WithProperty("Application", "Campaign.Api")
+            .WithProperty("Application", "AppName.Api")
             .WithProperty("Region", "APAC")
             .WriteTo(sink);
 
         builder.BuildLogger("Cat").Log(LogLevel.Information, "msg");
         await Task.Delay(200, CancellationToken.None);
 
-        captured[0].Properties["Application"].Should().Be("Campaign.Api");
+        captured[0].Properties["Application"].Should().Be("AppName.Api");
         captured[0].Properties["Region"].Should().Be("APAC");
 
         await builder.GetQueue().DisposeAsync();

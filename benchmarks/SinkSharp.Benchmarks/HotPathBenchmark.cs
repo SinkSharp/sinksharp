@@ -178,7 +178,7 @@ public class HotPathBenchmark
     [Benchmark(Description = "SinkSharp — Error (goes to critical channel)")]
     public void Log_Error()
         => _loggerAllEnrichers.Log(LogLevel.Error,
-            "Connection pool exhausted on {Service}", "WarrantyCRM");
+            "Connection pool exhausted on {Service}", "CRM");
 
     // ── Serilog comparison ─────────────────────────────────────────────────
 
