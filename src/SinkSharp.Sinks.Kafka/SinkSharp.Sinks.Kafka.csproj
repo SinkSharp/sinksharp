@@ -48,6 +48,7 @@ See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANG
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="\" />
     <None Include="icon.png" Pack="true" PackagePath="\" />
+    <None Include="NOTICE.txt" Pack="true" PackagePath="" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Confluent.Kafka" Version="2.16.0" />

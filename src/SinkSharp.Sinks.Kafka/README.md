@@ -302,8 +302,14 @@ new KafkaLogSinkOptions
 
 | Package | Version |
 |---|---|
-| SinkSharp.Core | ≥ 1.2.0 |
+| SinkSharp.Core | ≥ 1.2.1 |
 | Confluent.Kafka | ≥ 2.16.0 |
+
+## Third-party notices
+
+`SinkSharp.Sinks.Kafka` references the official [`Confluent.Kafka`](https://www.nuget.org/packages/Confluent.Kafka) client, licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). No source from this or any other dependency is copied into this repository — it's a standard NuGet package reference, pulled in automatically when you install `SinkSharp.Sinks.Kafka`.
+
+`Confluent.Kafka` in turn depends on `librdkafka` (via `librdkafka.redist`), the native C library it wraps, licensed under a [2-clause BSD license](https://github.com/confluentinc/librdkafka/blob/master/LICENSES.txt) (Copyright 2012, Magnus Edenhill). `librdkafka` itself bundles a small number of independently-licensed components (LZ4, MurmurHash2, snappy-c, tinycthread, and a few others) under their own permissive licenses (BSD, MIT, zlib) — see librdkafka's own `LICENSES.txt` linked above for the full list.
 
 ## Release notes
 

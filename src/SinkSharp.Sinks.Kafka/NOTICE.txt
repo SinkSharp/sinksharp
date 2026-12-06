@@ -1,0 +1,35 @@
+SinkSharp.Sinks.Kafka
+Copyright 2026 SinkSharp Contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+---
+
+This package references, but does not bundle or copy source from, the
+following third-party dependency, pulled in automatically via NuGet when
+SinkSharp.Sinks.Kafka is installed:
+
+    Confluent.Kafka
+    Copyright Confluent Inc.
+
+    Licensed under the Apache License, Version 2.0
+    https://github.com/confluentinc/confluent-kafka-dotnet
+    https://www.nuget.org/packages/Confluent.Kafka
+
+Confluent.Kafka itself depends on librdkafka (via librdkafka.redist), the
+native C library it wraps:
+
+    librdkafka
+    Copyright 2012, Magnus Edenhill
+
+    Licensed under a 2-clause BSD license
+    https://github.com/confluentinc/librdkafka/blob/master/LICENSES.txt
+
+librdkafka bundles a small number of independently-licensed components
+(including LZ4, MurmurHash2, snappy-c, and tinycthread) under their own
+permissive licenses (BSD, MIT, zlib). See librdkafka's own LICENSES.txt,
+linked above, for the complete list and full license texts.
