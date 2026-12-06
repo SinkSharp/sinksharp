@@ -193,13 +193,11 @@ new KafkaLogSinkOptions
 | With exception | 1.64 KB |
 | 3 properties, headers off | 1.24 KB |
 
-`ArrayPool` was evaluated against these numbers and deliberately not adopted — this is a measured engineering decision for the current numbers, not a claim that pooling can never improve this path:
+`ArrayPool` was evaluated against these numbers and deliberately not adopted:
 
 - The measured allocation (1.3–1.6 KB/event) doesn't justify the added complexity at realistic logging volumes — it isn't the hot allocation profile `SinkSharp.Sinks.OpenTelemetry`'s own `ArrayPool` pass was solving.
 - A pooled buffer specific to this sink has a real lifetime hazard: `Message.Value`'s `byte[]` is held by `librdkafka` until the broker actually acknowledges delivery (which can be well after `ProduceAsync` returns, especially under retries) — not until `EmitAsync` returns. Returning a rented buffer at the point `EmitAsync` finishes, rather than from a delivery-confirmation callback, would hand that same memory to a concurrent caller while Kafka could still be reading it.
-- Revisit only if a future benchmark shows this allocation is actually a bottleneck at the volumes you're running — e.g. sustained high-throughput logging where GC pressure from this path specifically shows up in profiling, not just as a theoretical MiB/sec projection.
-
-**Status: closed.** Re-run on both target frameworks after fixing the benchmark's own warm-up/invocation tuning (see `KafkaBenchmarkConfig`'s XML doc): allocation was identical across runtimes (as expected — same IL, same object graph), confirming the table above. .NET 10 showed ~24–26% lower mean execution time than .NET 9 on the same machine in this comparison; take that as one observed data point, not a guaranteed upgrade dividend — it was a single run per runtime, not a repeated cross-runtime trial. Neither number is a Kafka delivery-throughput claim; both measure only this sink's local processing cost against a no-op producer. Next investigation should only reopen this if profiling or real-world usage identifies an actual bottleneck here — the benchmark stays in the suite as a regression baseline in the meantime.
+- Revisit if a future benchmark shows this allocation is actually a bottleneck at the volumes you're running — e.g. sustained high-throughput logging where GC pressure from this path specifically shows up in profiling.
 
 ## Delivery timeout
 
@@ -312,6 +310,11 @@ new KafkaLogSinkOptions
 `Confluent.Kafka` in turn depends on `librdkafka` (via `librdkafka.redist`), the native C library it wraps, licensed under a [2-clause BSD license](https://github.com/confluentinc/librdkafka/blob/master/LICENSES.txt) (Copyright 2012, Magnus Edenhill). `librdkafka` itself bundles a small number of independently-licensed components (LZ4, MurmurHash2, snappy-c, tinycthread, and a few others) under their own permissive licenses (BSD, MIT, zlib) — see librdkafka's own `LICENSES.txt` linked above for the full list.
 
 ## Release notes
+
+### v1.0.1
+- Added third-party license notices for `Confluent.Kafka` (Apache-2.0) and the native `librdkafka` dependency it wraps (2-clause BSD) — see the "Third-party notices" section above and the package's `NOTICE.txt`
+- Fixed the Dependencies table's `SinkSharp.Core` version requirement (`≥ 1.2.0` → `≥ 1.2.1`)
+- Docs-only release — no code changes
 
 ### v1.0.0
 - `KafkaLogSink` — publishes log events as JSON (same CLEF-like shape as `SinkSharp.Sinks.File`) to a Kafka topic via `Confluent.Kafka`
