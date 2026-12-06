@@ -24,6 +24,9 @@ name: Publish to NuGet
 #   git tag teams/v1.0.0 && git push origin teams/v1.0.0
 #     → publishes SinkSharp.Sinks.MicrosoftTeams only
 #
+#   git tag kafka/v1.0.0 && git push origin kafka/v1.0.0
+#     → publishes SinkSharp.Sinks.Kafka only
+#
 # This prevents re-publishing packages that haven't changed
 # (NuGet rejects duplicates, but explicit control is cleaner).
 
@@ -39,6 +42,7 @@ on:
       - 'azure/v*'
       - 'slack/v*'
       - 'teams/v*'
+      - 'kafka/v*'
 
 jobs:
   # ── Job 1: build + test (gate) ──────────────────────────────────────────────
@@ -112,6 +116,7 @@ jobs:
             azure)     SRC="src/SinkSharp.Enrichers.Azure"         ; NAME="SinkSharp.Enrichers.Azure"         ;;
             slack)     SRC="src/SinkSharp.Sinks.Slack"              ; NAME="SinkSharp.Sinks.Slack"              ;;
             teams)     SRC="src/SinkSharp.Sinks.MicrosoftTeams"     ; NAME="SinkSharp.Sinks.MicrosoftTeams"     ;;
+            kafka)     SRC="src/SinkSharp.Sinks.Kafka"               ; NAME="SinkSharp.Sinks.Kafka"               ;;
             *)         echo "Unknown tag prefix: $PREFIX"; exit 1  ;;
           esac
 
