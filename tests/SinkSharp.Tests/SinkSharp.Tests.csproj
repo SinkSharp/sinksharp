@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\SinkSharp.Enrichers.Azure\SinkSharp.Enrichers.Azure.csproj" />
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.Slack\SinkSharp.Sinks.Slack.csproj" />
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.MicrosoftTeams\SinkSharp.Sinks.MicrosoftTeams.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.Kafka\SinkSharp.Sinks.Kafka.csproj" />
   </ItemGroup>
 
    

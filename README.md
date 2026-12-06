@@ -41,6 +41,7 @@ See [benchmarks/README.md](benchmarks/README.md) for full methodology and raw nu
 | [SinkSharp.Sinks.OpenTelemetry](src/SinkSharp.Sinks.OpenTelemetry) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.OpenTelemetry.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.OpenTelemetry) | OTLP log export + distributed tracing — Jaeger, Grafana Loki, Datadog, New Relic, Azure Monitor |
 | [SinkSharp.Sinks.Slack](src/SinkSharp.Sinks.Slack) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Slack.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Slack) | Push alerting — Slack Incoming Webhook, no OAuth or bot token |
 | [SinkSharp.Sinks.MicrosoftTeams](src/SinkSharp.Sinks.MicrosoftTeams) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.MicrosoftTeams.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.MicrosoftTeams) | Push alerting — Teams channel Workflow webhook, Adaptive Card |
+| [SinkSharp.Sinks.Kafka](src/SinkSharp.Sinks.Kafka) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Kafka.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Kafka) | Publishes log events as JSON to an Apache Kafka topic, via Confluent.Kafka |
 
 ---
 
@@ -61,7 +62,7 @@ var logger = SinkSharpBuilder
     .WithEnvironment("MyApp", "Production")
     .WithPiiMasking()
     .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning)
+    .WriteTo(new RollingFileSink("logs", "MyApp"),  LogLevel.Warning)
     .BuildLogger("MyApp");
 
 logger.LogInformation("Order {OrderId} placed by {Customer}", 42, "alice@example.com");
@@ -79,7 +80,7 @@ builder.Services.AddSinkSharp(options => options
     .WithEnvironment("MyApp", builder.Environment.EnvironmentName)
     .WithPiiMasking()
     .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
+    .WriteTo(new RollingFileSink("logs", "MyApp"),  LogLevel.Warning));
 
 // Web API / Minimal API: reads X-Correlation-Id header, generates if missing,
 // sets CorrelationContext (AsyncLocal), writes response header.
@@ -132,7 +133,7 @@ DashboardSink dashSink = null!;
 builder.Services.AddSinkSharp(options => options
     .WithDashboard(out dashSink)
     .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
+    .WriteTo(new RollingFileSink("logs", "MyApp"),  LogLevel.Warning));
 
 builder.Services.AddSinkSharpDashboard(dashSink);
 
@@ -299,7 +300,7 @@ builder.Services.AddSinkSharp(options => options
     .WithAzureContext()                           // AzureRegion, ResourceGroup, Slot, Pod, etc.
 
     // Fixed property on every event — captured once at registration (v1.2.0)
-    .WithProperty("Application", "Campaign.Api")
+    .WithProperty("Application", "AppName.Api")
 
     // Event filter — drops events before enqueue, zero allocation for dropped events
     .Filter(e => !e.MessageTemplate.Contains("health"))
@@ -310,7 +311,7 @@ builder.Services.AddSinkSharp(options => options
 
     // Sinks with per-sink minimum level
     .WriteTo(new ColoredConsoleSink(),                   LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs/app.jsonl"),      LogLevel.Warning)
+    .WriteTo(new RollingFileSink("logs", "AppName.Api"), LogLevel.Warning)
     .WithDashboard(out dashSink,                         LogLevel.Information)
 );
 
@@ -481,6 +482,40 @@ builder.Services.AddSinkSharp(options => options
 Each message carries a level badge, the rendered message, category/timestamp/correlation-id fields, and the exception as a code block (Slack) or monospace block (Teams). The Teams sink targets the current channel **Workflow** webhook — today's supported way to post into a channel.
 
 See [SinkSharp.Sinks.Slack](src/SinkSharp.Sinks.Slack) and [SinkSharp.Sinks.MicrosoftTeams](src/SinkSharp.Sinks.MicrosoftTeams) for the full reference, and [SinkSharp.WebhookAlertSample](samples/SinkSharp.WebhookAlertSample) for a runnable example against a real webhook.
+
+---
+
+## Kafka — stream logs to a topic
+
+The only SinkSharp package with an external dependency — publishes every log event as JSON to an Apache Kafka topic via the official `Confluent.Kafka` client, for teams routing logs to a downstream consumer (a stream processor, a search index, another service) rather than just browsing them in the Dashboard.
+
+```bash
+dotnet add package SinkSharp.Sinks.Kafka
+```
+
+```csharp
+builder.Services.AddSinkSharp(options => options
+    .WriteTo(new ColoredConsoleSink())
+    .WriteTo(new KafkaLogSink(new KafkaLogSinkOptions
+    {
+        BootstrapServers = "broker1:9092,broker2:9092",
+        Topic = "myapp-logs",
+    })));
+```
+
+Same CLEF-like JSON shape as the File sink, per-event partition key defaulting to `CorrelationId`, first-class SASL/SSL properties for secured clusters, native Kafka message headers, trace-context correlation (`trace.id`/`span.id`), a `TestConnectionAsync()` startup check, and a `MaxMessageBytes` guard that truncates or drops oversized fields instead of failing the produce.
+
+**The options that actually matter for production:**
+
+- **Typed durability levels** — pick `Strongest`, `LeaderOnly`, or `FireAndForget` by name, instead of memorizing raw acknowledgment values
+- **Built-in partition-key strategy** — route by a custom key, or let it fall back automatically to the active correlation ID or trace ID, so related events land on the same partition with zero extra wiring
+- **Trace correlation out of the box** — `trace.id`/`span.id` ride along on every message automatically whenever there's an active distributed trace, so your Kafka logs connect straight into the rest of your observability stack
+- **Real diagnostic visibility** — `OnError`/`OnLog` hooks surface the producer's actual connection, broker, and delivery lifecycle, not just swallowed exceptions
+- **Typed security for every real-world setup** — mTLS, SASL_SSL, and SASL_PLAINTEXT are first-class configuration options, not something you assemble from a generic settings dictionary
+- **Two escape hatches, not one** — `AdditionalConfig` for any advanced setting not yet exposed as a typed option, and a fully bring-your-own, externally-owned producer for complete control when you need it
+- **Graceful handling of oversized payloads** — an oversized property is dropped individually with the rest of the message intact, instead of failing the whole log event
+
+See [SinkSharp.Sinks.Kafka](src/SinkSharp.Sinks.Kafka) for the full reference, and [SinkSharp.KafkaSample](samples/SinkSharp.KafkaSample) for a runnable example against a local Docker broker.
 
 ---
 

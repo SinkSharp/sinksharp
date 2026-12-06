@@ -56,6 +56,29 @@ public class LogEvent
     public string? MachineName   => GetString("MachineName");
 
     /// <summary>
+    /// Trace ID of the <see cref="System.Diagnostics.Activity"/> that was
+    /// <see cref="System.Diagnostics.Activity.Current"/> on the caller thread when this event was
+    /// created, if one was active; <c>null</c> otherwise.
+    /// </summary>
+    /// <remarks>
+    /// Captured once, synchronously, at creation time (see <c>SinkSharp.Core.SinkSharpLogger.BuildEvent</c>)
+    /// for the same reason <see cref="CorrelationId"/> is: <see cref="System.Diagnostics.Activity.Current"/>
+    /// is <c>AsyncLocal</c>-backed ambient state, and the <c>using</c> scope that set it has typically
+    /// already been disposed by the time this event reaches a sink on the background drainer thread. A
+    /// sink that instead reads <see cref="System.Diagnostics.Activity.Current"/> itself during
+    /// <c>EmitAsync</c> will almost always see <c>null</c> there, not the activity that was active when
+    /// the log call was made — this property is what sinks should read instead.
+    /// </remarks>
+    public string? TraceId => GetString("trace.id");
+
+    /// <summary>
+    /// Span ID of the <see cref="System.Diagnostics.Activity"/> that was
+    /// <see cref="System.Diagnostics.Activity.Current"/> on the caller thread when this event was
+    /// created, if one was active; <c>null</c> otherwise. See the remarks on <see cref="TraceId"/>.
+    /// </summary>
+    public string? SpanId => GetString("span.id");
+
+    /// <summary>
     /// Re-initialise for object pool reuse without re-allocation.
     /// Called by PooledLogEvent.Reset() before returning to caller.
     /// Keeps the existing Dictionary instance — clears contents without deallocation.

@@ -19,7 +19,7 @@ dotnet add package SinkSharp.Core --version 1.2.0
 ```csharp
 var builder = SinkSharpBuilder.Create()
     .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning);
+    .WriteTo(new RollingFileSink("logs", "MyApp"),  LogLevel.Warning);
 
 var logger = builder.BuildLogger("MyApp");
 logger.LogInformation("Order {OrderId} placed by {User}", 42, "alice");
@@ -35,7 +35,7 @@ builder.Services.AddSinkSharp(options => options
     .WithEnvironment("MyApp", builder.Environment.EnvironmentName)
     .WithPiiMasking()
     .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
+    .WriteTo(new RollingFileSink("logs", "MyApp"),  LogLevel.Warning));
 
 app.UseSinkSharp(); // Web API / Minimal API: X-Correlation-Id middleware + ElapsedTime stopwatch
 ```
@@ -333,6 +333,15 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 ---
 
 ## Release notes
+
+### v1.2.1
+- **Improved: shutdown retry targeting.** `DrainAndStopAsync()` now retries only the sink(s) whose work was safely interrupted, so a slow sink no longer risks delivering the same event twice when a shutdown cancellation lands in the middle of its call.
+- **Added: `ISink.SupportsSafeShutdownRetry`** (default `true`) — lets each sink declare whether retrying it after an in-flight shutdown cancellation is safe, instead of the pipeline using one answer for every sink. `SinkSharp.Sinks.Kafka.KafkaLogSink` opts out (`false`), since its produce calls may already have committed before cancellation is observed — a sink that opts out and is cancelled mid-flight is recorded as an unconfirmed sink failure instead of retried.
+- **Fixed: `ISinkSharpLogger.BeginScope(...)`** now correctly removes its pushed properties when the scope's `using` block disposes, matching `PushProperty`'s existing behavior exactly — scoped properties now apply only for the lifetime of their scope.
+- **Added: distributed-trace correlation reaches every sink.** `SinkSharpLogger.BuildEvent` captures `Activity.Current`'s `TraceId`/`SpanId` on the caller thread — the same place and reason `CorrelationId` already was — exposed as the new `LogEvent.TraceId`/`LogEvent.SpanId` properties (backed by `Properties["trace.id"]`/`["span.id"]`). Runs on every `Log()` call automatically, no configuration needed.
+- `SinkSharp.Sinks.Kafka.KafkaLogSink` (both its JSON body's `trace.id`/`span.id` and its `PartitionKey` fallback) and `SinkSharp.Sinks.OpenTelemetry`'s `OtlpLogRecordBuilder` now read `LogEvent.TraceId`/`SpanId` directly, so trace correlation reaches Kafka messages and OTLP log records consistently. Requires `SinkSharp.Sinks.Kafka` 1.0.0+ / `SinkSharp.Sinks.OpenTelemetry` 1.0.4+ to take effect in those packages.
+- New tests: `BeginScope_PropertyIsVisibleWhileScopeIsOpen_AndGoneAfterDispose`, `BeginScope_NestedScopes_PopInLifoOrderAndLeaveNothingBehind`, `Logger_CapturesActivityTraceId_OnCallerThread_EvenAfterActivityEnds`.
+- No breaking API changes — `LogEvent.TraceId`/`SpanId` are new, additive properties.
 
 ### v1.2.0
 - **Added: `.WithProperty(key, value)`** — stamps a fixed key/value pair on every log event. The value is captured once at registration and never re-evaluated — zero per-event cost beyond the one dictionary write every enricher already performs.

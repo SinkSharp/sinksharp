@@ -16,6 +16,47 @@ public interface ISink
     /// <summary>Flushes any buffered data to the underlying destination.</summary>
     /// <param name="ct">Cancellation token.</param>
     ValueTask FlushAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether it's safe for <see cref="SinkSharp.Core.Pipeline.LogPipeline"/> to call
+    /// <see cref="EmitAsync"/> a second time, with a non-cancellable token, after a first call
+    /// was cancelled while genuinely in flight (its
+    /// <see cref="System.Threading.Tasks.ValueTask"/> had already been obtained and was awaited,
+    /// not merely rejected synchronously before starting) — the situation
+    /// <see cref="SinkSharp.Core.Queue.AsyncLogQueue.DrainAndStopAsync"/> can create by
+    /// cancelling in-flight calls at shutdown.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Defaults to <c>true</c> — the pipeline's long-standing behavior, which existing sinks
+    /// (including third-party ones compiled against an older version of this interface) keep
+    /// without any change. <c>true</c> is correct whenever this sink's real side effect commits
+    /// strictly <i>after</i> the point where it observes cancellation: a cancelled attempt then
+    /// provably never committed anything, so retrying cannot create a duplicate. Most sinks —
+    /// anything in-memory, anything that checks <c>ct</c> before doing real work, anything
+    /// whose own write is itself atomic and cancellable — are like this.
+    /// </para>
+    /// <para>
+    /// Override to <c>false</c> when <see cref="EmitAsync"/> hands its work off to something
+    /// that keeps going regardless of whether the local .NET <c>Task</c> is still being awaited
+    /// — a network client that queues a request with its own transport before the delivery
+    /// confirmation comes back, for instance. There, the side effect can commit <i>before</i>
+    /// cancellation is observed, so a cancelled attempt may already have gone through; retrying
+    /// then risks delivering the same event twice. <c>SinkSharp.Sinks.Kafka.KafkaLogSink</c> is
+    /// the motivating example — not a <c>cref</c> here, since <c>SinkSharp.Core</c> cannot
+    /// reference a package that depends on it: a produce call already handed to
+    /// <c>librdkafka</c> keeps sending to the broker even if the awaiting .NET code gives up on
+    /// it.
+    /// </para>
+    /// <para>
+    /// When <c>false</c>, a sink cancelled while genuinely in flight is not retried at all; it's
+    /// recorded as a sink failure
+    /// (<see cref="SinkSharp.Core.Pipeline.LogPipeline.SinkFailureCount"/>, the stderr line) with
+    /// an outcome of "unconfirmed" — not claimed as delivered, and not silently dropped either,
+    /// since it may well have gone through.
+    /// </para>
+    /// </remarks>
+    bool SupportsSafeShutdownRetry => true;
 }
 
 /// <summary>Adds or updates properties on a <see cref="LogEvent"/> during the enrich stage.</summary>
