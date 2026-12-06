@@ -1,6 +1,7 @@
 // NOTE: Serilog is referenced ONLY in this benchmark project as a performance
 // comparison baseline. It is NOT part of SinkSharp.Core or any sink package.
 
+using System.Diagnostics;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
@@ -32,17 +33,34 @@ namespace SinkSharp.Benchmarks;
 /// | Log_AllEnrichers                | 210 ns   |     160 B |
 /// | Log_Error (critical channel)    | 175 ns   |     136 B |
 /// | Serilog_BufferedFile            | 310 ns   |     248 B |
+///
+/// Log_WithActiveActivity (added 2026-12-04, measures the new BuildEvent trace/span capture —
+/// see SinkSharpLogger.BuildEvent's remarks) has no expected-results row above: it hasn't been run
+/// yet, and this file doesn't put a number here until a real run produces one. Expect it close to
+/// Log_WithCorrelationId's, give or take — same shape of cost (one ambient-state read, two string
+/// allocations, two dictionary writes) on the same hot path.
 /// </summary>
 [Config(typeof(BenchmarkConfig))]
 [MemoryDiagnoser]
 public class HotPathBenchmark
 {
-    private SinkSharpLogger _loggerNoEnrichers  = null!;
-    private SinkSharpLogger _loggerWithCorr     = null!;
-    private SinkSharpLogger _loggerAllEnrichers = null!;
-    private SinkSharpLogger _loggerBelowMin     = null!;
+    private SinkSharpLogger _loggerNoEnrichers   = null!;
+    private SinkSharpLogger _loggerWithCorr      = null!;
+    private SinkSharpLogger _loggerAllEnrichers  = null!;
+    private SinkSharpLogger _loggerBelowMin      = null!;
+    private SinkSharpLogger _loggerWithActivity  = null!;
     private Serilog.ILogger _serilogLogger      = null!;
     private Microsoft.Extensions.Logging.ILogger _melNullLogger = null!;
+
+    // Kept alive (never disposed until Cleanup) so it's the ambient Activity.Current for every
+    // Log_WithActiveActivity call below — measures the cost of the caller-thread trace/span
+    // capture added to SinkSharpLogger.BuildEvent (2026-12-04). That capture is unconditional,
+    // same as the CorrelationId capture a few lines up — it runs on every Log() call for every
+    // logger regardless of configuration, so this is a real per-event cost whenever any caller
+    // anywhere in the process has an active Activity, not something opt-in.
+    private ActivitySource   _activitySource   = null!;
+    private ActivityListener _activityListener = null!;
+    private Activity?        _ambientActivity;
 
     // Store the actual queues so GlobalCleanup can drain and dispose them.
     // Previously Cleanup() created a NEW builder+queue (leaving the measured queues running).
@@ -87,6 +105,22 @@ public class HotPathBenchmark
 
         // MEL NullLogger — absolute minimum (interface call overhead only)
         _melNullLogger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+
+        // SinkSharp — ambient Activity, no other enrichers (isolates the trace-capture cost)
+        var b5 = SinkSharpBuilder.Create().MinimumLevel(LogLevel.Information).WriteTo(new NullSink());
+        _queues.Add(b5.GetQueue());
+        _loggerWithActivity = b5.BuildLogger("Bench.ActiveActivity");
+
+        _activitySource = new ActivitySource("SinkSharp.Benchmarks.HotPath");
+        _activityListener = new ActivityListener
+        {
+            ShouldListenTo = _ => true,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(_activityListener);
+        // Started once and left current for the whole run — this is what BuildEvent's
+        // Activity.Current read sees on every Log_WithActiveActivity invocation below.
+        _ambientActivity = _activitySource.StartActivity("Benchmark.AmbientActivity");
     }
 
     [GlobalCleanup]
@@ -103,6 +137,10 @@ public class HotPathBenchmark
         (_serilogLogger as IDisposable)?.Dispose();
         // Don't delete the temp log file — cross-process deletion causes
         // file-locked errors in BenchmarkDotNet's multi-launch mode.
+
+        _ambientActivity?.Dispose();
+        _activityListener?.Dispose();
+        _activitySource?.Dispose();
     }
 
     // ── Baselines ──────────────────────────────────────────────────────────
@@ -127,6 +165,11 @@ public class HotPathBenchmark
         => _loggerWithCorr.Log(LogLevel.Information,
             "Order {OrderId} placed by {UserId}", "ORD-9981", "USR-42");
 
+    [Benchmark(Description = "SinkSharp — ambient Activity (trace/span capture, 2026-12-04)")]
+    public void Log_WithActiveActivity()
+        => _loggerWithActivity.Log(LogLevel.Information,
+            "Order {OrderId} placed by {UserId}", "ORD-9981", "USR-42");
+
     [Benchmark(Description = "SinkSharp — all enrichers (Correlation + Env + PII)")]
     public void Log_AllEnrichers()
         => _loggerAllEnrichers.Log(LogLevel.Information,
@@ -135,7 +178,7 @@ public class HotPathBenchmark
     [Benchmark(Description = "SinkSharp — Error (goes to critical channel)")]
     public void Log_Error()
         => _loggerAllEnrichers.Log(LogLevel.Error,
-            "Connection pool exhausted on {Service}", "WarrantyCRM");
+            "Connection pool exhausted on {Service}", "CRM");
 
     // ── Serilog comparison ─────────────────────────────────────────────────
 

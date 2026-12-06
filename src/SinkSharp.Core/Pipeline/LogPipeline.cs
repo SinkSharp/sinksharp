@@ -82,15 +82,41 @@ public sealed class LogPipeline
     ///   • The pooled event is always returned in a finally block — no pool leak on failure.
     ///   • Multi-sink fan-out uses ArrayPool&lt;Task&gt; allocated per-call, not a shared field,
     ///     so concurrent drainer stripes cannot overwrite each other's task slots.
-    ///   • (2026-11-23) This method never lets a sink's OperationCanceledException
-    ///     propagate out — single-sink and multi-sink paths both retry a cancelled
-    ///     sink internally, in THIS call. This matters because the pool-return above
-    ///     is unconditional and runs in `finally`: if OCE ever did propagate, the
-    ///     caller could observe "this event never finished" and reprocess the same
-    ///     pooled LogEvent after it had already been handed back to the pool and
-    ///     possibly re-rented by a producer — a real concurrent-mutation race on the
-    ///     event's Properties dictionary (see the comment in the single-sink branch
-    ///     below for the full story).
+    ///   • (2026-11-23, revised 2026-12-03) This method never lets a sink's
+    ///     OperationCanceledException propagate out of ProcessAsync — always caught
+    ///     and handled right here. This matters because the pool-return above is
+    ///     unconditional and runs in `finally`: if OCE ever did propagate, the caller
+    ///     could observe "this event never finished" and reprocess the same pooled
+    ///     LogEvent after it had already been handed back to the pool and possibly
+    ///     re-rented by a producer — a real concurrent-mutation race on the event's
+    ///     Properties dictionary (see the comment in the single-sink branch below for
+    ///     the full story).
+    ///   • (2026-12-03) Whether a cancelled sink is RETRIED depends on whether it had
+    ///     started any real work, AND — if it had — on what that specific sink declares
+    ///     via <see cref="ISink.SupportsSafeShutdownRetry"/>. A sink whose EmitAsync
+    ///     threw OperationCanceledException before returning a task never did anything,
+    ///     so it's always retried with CancellationToken.None; this case cannot create
+    ///     a duplicate for any sink. A sink whose task had already been obtained and was
+    ///     genuinely in flight when cancellation hit is retried only if it opted in via
+    ///     SupportsSafeShutdownRetry (the default — true — which matters for a sink like
+    ///     the test suite's DelayThenRecordSink, whose own write commits strictly after
+    ///     its cancellable await, so a cancelled attempt there provably never committed:
+    ///     retrying is how this pipeline has always avoided losing events at shutdown,
+    ///     and still does for every sink that doesn't say otherwise). A sink that opts
+    ///     out (SinkSharp.Sinks.Kafka.KafkaLogSink does) is NOT retried in that case: its
+    ///     underlying send may already have committed before cancellation was observed —
+    ///     a Kafka produce already handed to librdkafka keeps sending regardless of local
+    ///     .NET cancellation — so a blind retry would risk a genuine duplicate. This
+    ///     distinction was found the hard way: a one-size-fits-all "always retry" policy
+    ///     caused one real Kafka event to be produced twice when DrainAndStopAsync()
+    ///     cancelled a produce still stalled on idempotence-PID negotiation; the obvious
+    ///     opposite fix ("never retry an in-flight cancellation") then broke this
+    ///     project's own existing shutdown-durability tests, which depend on exactly the
+    ///     retry that's safe for an in-memory sink. Neither blanket policy is correct;
+    ///     only the sink itself knows which one applies to it. A sink that declines the
+    ///     retry has its event recorded as a sink failure with an "unconfirmed, not
+    ///     necessarily lost or duplicated" outcome — the honest answer when delivery
+    ///     truly cannot be confirmed either way.
     /// </remarks>
     public async ValueTask ProcessAsync(LogEvent logEvent, CancellationToken ct = default)
     {
@@ -143,9 +169,15 @@ public sealed class LogPipeline
                 case 1:
                     if (Passes(logEvent.Level, _sinkLevels[0]))
                     {
+                        // Split "call EmitAsync" from "await its result" so we can tell apart two
+                        // very different cancellation cases (see the multi-sink branch below for
+                        // the full explanation): cancelled before the sink did any real work
+                        // (safe to retry) vs. cancelled while the sink's own operation was
+                        // genuinely in flight (NOT safe to retry — see remarks above ProcessAsync).
+                        ValueTask vt;
                         try
                         {
-                            await _sinks[0].EmitAsync(logEvent, ct);
+                            vt = _sinks[0].EmitAsync(logEvent, ct);
                         }
                         catch (OperationCanceledException)
                         {
@@ -164,12 +196,42 @@ public sealed class LogPipeline
                             // "Operations that change non-concurrent collections must have
                             // exclusive access" inside LogEvent.ExtractFromTokens). Retrying
                             // right here, inside the same ProcessAsync call — exactly like the
-                            // multi-sink branch below already does via `pendingRetry` — keeps
-                            // the retry inside this one call's lifetime, so the finally's
-                            // pool-return only ever fires once, after the event is genuinely
-                            // done with.
+                            // multi-sink branch below already does — keeps the retry inside this
+                            // one call's lifetime, so the finally's pool-return only ever fires
+                            // once, after the event is genuinely done with.
+                            //
+                            // This specific catch only fires when EmitAsync threw before
+                            // returning a ValueTask at all — i.e. the sink never started any
+                            // real work, so retrying it cannot create a duplicate.
                             try   { await _sinks[0].EmitAsync(logEvent, CancellationToken.None); }
                             catch (Exception ex) { OnSinkFailure(_sinks[0], ex); }
+                            break;
+                        }
+                        catch (Exception ex) { OnSinkFailure(_sinks[0], ex); break; }
+
+                        try
+                        {
+                            await vt;
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // The sink's own work had already started and was genuinely in
+                            // flight when shutdown cancelled it. Whether retrying is safe here
+                            // depends entirely on this specific sink's own shape — see the long
+                            // remarks on ISink.SupportsSafeShutdownRetry — so we defer to it
+                            // rather than picking one answer for every sink.
+                            if (_sinks[0].SupportsSafeShutdownRetry)
+                            {
+                                try   { await _sinks[0].EmitAsync(logEvent, CancellationToken.None); }
+                                catch (Exception ex) { OnSinkFailure(_sinks[0], ex); }
+                            }
+                            else
+                            {
+                                OnSinkFailure(_sinks[0], new OperationCanceledException(
+                                    $"'{_sinks[0].Name}' was already in flight when shutdown cancelled " +
+                                    "it. Not retried — delivery for this event is unconfirmed, not " +
+                                    "necessarily lost or duplicated."));
+                            }
                         }
                         catch (Exception ex) { OnSinkFailure(_sinks[0], ex); }
                     }
@@ -196,7 +258,13 @@ public sealed class LogPipeline
                     var rentedTasks     = System.Buffers.ArrayPool<Task>.Shared.Rent(_sinks.Count);
                     var rentedSinkIndex = System.Buffers.ArrayPool<int>.Shared.Rent(_sinks.Count);
                     var taskCount       = 0;
-                    List<int>? pendingRetry = null;
+                    // Sinks safe to retry with CancellationToken.None: ones whose EmitAsync threw
+                    // OperationCanceledException *before* returning a task (never started any
+                    // real work — always safe) plus ones that were genuinely in flight when
+                    // cancelled AND declared SupportsSafeShutdownRetry (see the remarks on that
+                    // property, and the await loop below, for why the two cases are kept apart).
+                    List<int>? neverStarted      = null;
+                    List<int>? safeToRetryInFlight = null;
                     try
                     {
                         for (var i = 0; i < _sinks.Count; i++)
@@ -213,7 +281,7 @@ public sealed class LogPipeline
                                 // Record it for retry and keep firing the REST of the sinks instead
                                 // of aborting the whole fan-out (the old `throw;` here meant sinks
                                 // later in the list never got a chance to fire at all).
-                                (pendingRetry ??= new()).Add(i);
+                                (neverStarted ??= new()).Add(i);
                             }
                             catch (Exception ex) { OnSinkFailure(_sinks[i], ex); }
                         }
@@ -230,7 +298,32 @@ public sealed class LogPipeline
                             }
                             catch (OperationCanceledException)
                             {
-                                (pendingRetry ??= new()).Add(rentedSinkIndex[t]);
+                                // Unlike the "never started" case above, this sink's own task had
+                                // already been obtained and was genuinely in flight — whether a
+                                // retry is safe now depends entirely on THIS sink's own shape, not
+                                // on a one-size-fits-all pipeline policy (see the long remarks on
+                                // ISink.SupportsSafeShutdownRetry for why: a sink whose side
+                                // effect commits strictly after its cancellable await, like an
+                                // in-memory test sink, provably never committed anything if
+                                // cancelled there, so retrying is safe and is how this pipeline
+                                // has always avoided losing events at shutdown; a sink whose side
+                                // effect commits before or during — a network client that already
+                                // handed its request to its own transport, e.g. a Kafka produce
+                                // already queued with librdkafka, which keeps sending regardless
+                                // of local .NET cancellation — may have already delivered, so
+                                // retrying it risks a genuine duplicate).
+                                var idx = rentedSinkIndex[t];
+                                if (_sinks[idx].SupportsSafeShutdownRetry)
+                                {
+                                    (safeToRetryInFlight ??= new()).Add(idx);
+                                }
+                                else
+                                {
+                                    OnSinkFailure(_sinks[idx], new OperationCanceledException(
+                                        $"'{_sinks[idx].Name}' was already in flight when shutdown " +
+                                        "cancelled it. Not retried — delivery for this event is " +
+                                        "unconfirmed, not necessarily lost or duplicated."));
+                                }
                             }
                             catch (Exception ex)
                             {
@@ -238,12 +331,22 @@ public sealed class LogPipeline
                             }
                         }
 
-                        // Retry ONLY the sinks that were genuinely cut short by cancellation, with
-                        // CancellationToken.None so this retry itself can't be cancelled. Every sink
-                        // that already completed above — fast or slow — is never invoked again.
-                        if (pendingRetry is not null)
+                        // Retry sinks that never started any work (always safe), plus sinks that
+                        // were genuinely in flight but explicitly declared retrying safe, with
+                        // CancellationToken.None so this retry itself can't be cancelled. A sink
+                        // that was in flight and did NOT declare itself safe to retry is never
+                        // invoked again — see the catch block above.
+                        if (neverStarted is not null)
                         {
-                            foreach (var i in pendingRetry)
+                            foreach (var i in neverStarted)
+                            {
+                                try   { await _sinks[i].EmitAsync(logEvent, CancellationToken.None); }
+                                catch (Exception ex) { OnSinkFailure(_sinks[i], ex); }
+                            }
+                        }
+                        if (safeToRetryInFlight is not null)
+                        {
+                            foreach (var i in safeToRetryInFlight)
                             {
                                 try   { await _sinks[i].EmitAsync(logEvent, CancellationToken.None); }
                                 catch (Exception ex) { OnSinkFailure(_sinks[i], ex); }

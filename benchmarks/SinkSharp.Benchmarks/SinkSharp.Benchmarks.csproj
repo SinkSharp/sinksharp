@@ -20,5 +20,9 @@
   <ItemGroup>
     <!-- Only Core needed — NullSink and SlowSink are defined inline -->
     <ProjectReference Include="..\..\src\SinkSharp.Core\SinkSharp.Core.csproj" />
+    <!-- Kafka sink's own allocation benchmark (KafkaSinkAllocationBenchmark.cs) needs the real
+         KafkaLogSink; its own IProducer fake (NoOpKafkaProducer) is defined inline in that file,
+         same convention as NullSink/SlowSink above. -->
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.Kafka\SinkSharp.Sinks.Kafka.csproj" />
   </ItemGroup>
 </Project>

@@ -27,7 +27,7 @@ DashboardSink dashSink = null!;
 builder.Services.AddSinkSharp(options => options
     .WithDashboard(out dashSink, minLevel: LogLevel.Information)  // UI: no debug noise
     .WriteTo(new ColoredConsoleSink(),              LogLevel.Debug)
-    .WriteTo(new RollingFileSink("logs/app.jsonl"), LogLevel.Warning));
+    .WriteTo(new RollingFileSink("logs", "MyApp"),  LogLevel.Warning));
 
 builder.Services.AddSinkSharpDashboard(dashSink);
 

@@ -12,7 +12,7 @@ namespace SinkSharp.Sinks.Dashboard.Hubs;
 ///   none   — all connections join "logs" group and receive events.
 ///   token  — connection query string ?access_token= validated against
 ///            DashboardTokenStore. Valid → joins "logs". Invalid → silent,
-///            connection stays open but receives nothing (CubeJS pattern).
+///            connection stays open but receives nothing.
 ///   bearer — ASP.NET JWT middleware has ALREADY validated the token before
 ///            OnConnectedAsync is reached (hub has RequireAuthorization applied).
 ///            So reaching here = valid → just join "logs" group.

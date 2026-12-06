@@ -143,6 +143,12 @@ See [SinkSharp.OpenTelemetrySample](../../samples/SinkSharp.OpenTelemetrySample)
 
 ## Release notes
 
+### v1.0.4
+- **Improved: distributed-trace correlation now reaches every exported log record.** `trace.id`/`span.id` are now reliably populated on every exported OTLP log record whenever the caller has an active distributed-trace span. `Activity.Current`'s `TraceId`/`SpanId` are captured on the caller thread (in `SinkSharpLogger.BuildEvent`, `SinkSharp.Core` 1.2.1) — the same place and reason `CorrelationId` already was — and carried on the event as `LogEvent.TraceId`/`SpanId`. `OtlpLogRecordBuilder` now reads those directly instead of `Activity.Current`, which is only valid on the thread that started the span.
+- `SinkSharp.Sinks.Kafka`'s `KafkaLogSink` received the matching fix in the same release cycle.
+- No wire-format or public API change on this package's side — same attribute keys (`trace.id`/`span.id`), now populated consistently.
+- Requires `SinkSharp.Core` 1.2.1+.
+
 ### v1.0.3
 - Internal `ProtoWriter` now builds each Protobuf message in an `ArrayPool<byte>`-rented buffer instead of a `List<byte>` materialized to a throwaway array at every nesting level — fewer allocations per flush, no wire-format or public API change
 - Nested messages (`ResourceLogs`/`ScopeLogs`/`LogRecord`/`KeyValue`/`AnyValue`) are embedded by copying the child writer's bytes directly into the parent once; strings are UTF-8-encoded straight into the buffer

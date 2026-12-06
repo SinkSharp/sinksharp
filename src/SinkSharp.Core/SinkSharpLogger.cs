@@ -56,10 +56,12 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
     /// <inheritdoc/>
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull
     {
+        var stack = GetStack();
+        var depth = stack.Count; // capture BEFORE pushing — see ScopeDisposable.Dispose
         if (state is IEnumerable<KeyValuePair<string, object?>> kvps)
             foreach (var kv in kvps)
-                GetStack().Push((kv.Key, kv.Value));
-        return new ScopeDisposable(GetStack().Count);
+                stack.Push((kv.Key, kv.Value));
+        return new ScopeDisposable(depth);
     }
 
     /// <inheritdoc/>
@@ -213,6 +215,21 @@ public sealed class SinkSharpLogger : ISinkSharpLogger
         var corrId = CorrelationContext.Current;
         if (corrId is not null)
             logEvent.Properties["CorrelationId"] = corrId;
+
+        // Same reasoning, same fix, for distributed-trace correlation: Activity.Current is also
+        // AsyncLocal-backed ambient state. Previously this was left uncaptured and sinks
+        // (KafkaLogSink, SinkSharp.Sinks.OpenTelemetry's OtlpLogRecordBuilder) each read
+        // Activity.Current for themselves during EmitAsync — which runs on the background
+        // drainer thread, after the caller's `using (activitySource.StartActivity(...))` scope
+        // has already disposed. Both sinks were silently seeing null there and omitting
+        // trace.id/span.id, with no error, no matter how the activity was created on the caller
+        // side. Capturing it here, like CorrelationId, is what actually makes it survive the hop
+        // to the drainer thread; see LogEvent.TraceId/SpanId.
+        if (Activity.Current is { } activity)
+        {
+            if (activity.TraceId != default) logEvent.Properties["trace.id"] = activity.TraceId.ToString();
+            if (activity.SpanId  != default) logEvent.Properties["span.id"]  = activity.SpanId.ToString();
+        }
 
         // Run caller-thread captures — HttpContext-dependent values captured here
         // before the event goes to the queue. IHttpContextAccessor.HttpContext uses

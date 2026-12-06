@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>SinkSharp.Sinks.Kafka</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <Description>Apache Kafka sink for SinkSharp. Publishes log events as JSON to a Kafka topic via the official Confluent.Kafka client — the only SinkSharp package with an external dependency, since the Kafka wire protocol is too large a surface to hand-roll safely.</Description>
+    <PackageTags>logging sinksharp kafka confluent streaming dotnet dotnet9 structured-logging seq-alternative</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• KafkaLogSink — publishes log events as JSON (same CLEF-like shape as SinkSharp.Sinks.File) to a Kafka topic via Confluent.Kafka
+• Acks and EnableIdempotence default to the strongest setting (All / on) — the only combination idempotence supports; constructing the sink with an incompatible combination throws a clear ArgumentException instead of failing inside librdkafka. Configurable CompressionType; per-event partition key falls back through CorrelationId, then the active Activity's trace ID, then EventId (always present) so related events land on one partition whenever there's any correlation data at all
+• First-class SASL/SSL properties (SecurityProtocol, SaslMechanism, SaslUsername, SaslPassword, SslCaLocation) for secured clusters — no need to reach for AdditionalConfig
+• mTLS client authentication (SslCertificateLocation, SslKeyLocation, SslKeyPassword) for clusters requiring mutual TLS
+• ClientId for broker-side diagnostics/quota enforcement, and LingerMs for batching control
+• Native Kafka message headers (level/category/eventId) alongside the JSON body, on by default; toggle with IncludeHeaders
+• Configurable MessageTimeout bounding how long a produce attempt retries before failing
+• Trace-context correlation (trace.id/span.id from the active Activity), the same convention SinkSharp.Sinks.OpenTelemetry uses
+• TestConnectionAsync() to verify cluster connectivity up front instead of discovering a bad config on the first failed produce
+• MaxMessageBytes to truncate or drop oversized fields instead of failing the whole produce when a message would exceed the broker's message.max.bytes
+• Bring your own IProducer, or an AdditionalConfig for any librdkafka setting (batch size, ...) not otherwise exposed
+• Documented throughput characteristic: per-stripe produce calls are awaited to completion (not pipelined), so Acks.All throughput is bounded by broker round-trip latency — lower Acks/disable idempotence for higher sustained throughput
+• Throws on a broker-rejected or undeliverable message, same as every other sink's failure handling — never crashes the pipeline
+• DisposeAsync is safe to call more than once — only the first call flushes/disposes an owned producer
+• MaxMessageBytes now accounts for the partition key and headers, not just the JSON value — matches the broker's own message.max.bytes accounting, so you no longer need to manually reserve headroom
+• Exception text and rendered message now keep shrinking past their previous fixed 500/200-character floor when a tight budget and no droppable properties leave nothing else to cut — closes a gap the above change exposed, where ShrinkToFit could previously give up early and still exceed MaxMessageBytes
+• BatchSize, BatchNumMessages, QueueBufferingMaxMessages, QueueBufferingMaxKbytes, SocketTimeout, RequestTimeout, CompressionLevel as first-class properties
+• OnError/OnLog — optional hooks into librdkafka's own error/log handlers, for asynchronous producer errors and diagnostics that happen outside any single EmitAsync call; ignored when a Producer is supplied
+• Kafka allocation benchmark (KafkaSinkAllocationBenchmark) added; ArrayPool evaluated against measured numbers and deliberately not adopted — see README
+• Declares ISink.SupportsSafeShutdownRetry = false (requires SinkSharp.Core 1.2.1+) — a produce already handed to librdkafka keeps sending regardless of local .NET cancellation, so this sink opts out of SinkSharp's default shutdown-retry behavior to avoid risking a duplicate produce if DrainAndStopAsync() cancels it mid-flight; such a shutdown now records an unconfirmed sink failure instead
+• Fixed (requires SinkSharp.Core 1.2.1+): trace.id/span.id were never actually appearing in the JSON body, and the PartitionKey fallback's "active Activity's trace ID" step was silently dead code. Both read Activity.Current directly inside EmitAsync, which runs on the background drainer thread — by then the caller's Activity has always already disposed, so this was always null, in every run, regardless of whether the caller had an active trace. Found via a real Kafka consumer dump that never showed these fields for a deliberately traced sample event. Both now read the new LogEvent.TraceId/SpanId instead, which SinkSharp.Core now captures on the caller thread
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+    </PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Confluent.Kafka" Version="2.16.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
+  </ItemGroup>
+</Project>

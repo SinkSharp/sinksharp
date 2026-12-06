@@ -161,6 +161,58 @@ public sealed class CorrelationContextTests
         queue.Dispose();
     }
 
+    [Fact]
+    public void Logger_CapturesActivityTraceId_OnCallerThread_EvenAfterActivityEnds()
+    {
+        // (2026-12-04) Same shape as Logger_CapturesCorrelationId_OnCallerThread above, for
+        // Activity.Current — which had never been captured this way at all. Sinks
+        // (KafkaLogSink, SinkSharp.Sinks.OpenTelemetry's OtlpLogRecordBuilder) used to each read
+        // Activity.Current for themselves, on the drainer thread, after the real-world
+        // `using (activitySource.StartActivity(...))` scope had already disposed — so
+        // Activity.Current was always null there, trace.id/span.id were always omitted, and
+        // nothing ever threw or logged an error to say so. This test proves the fix: the Activity
+        // is started and disposed entirely before Log() is even called, on the caller thread —
+        // and the captured ids still make it onto the event the drainer thread sees.
+        using var source = new System.Diagnostics.ActivitySource(
+            "SinkSharp.Tests.CorrelationContextTests.ActivityCapture");
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = _ => true,
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _)
+                => System.Diagnostics.ActivitySamplingResult.AllData,
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+
+        var captured = new List<LogEvent>();
+        var sink = new CaptureSink(captured);
+        var pipeline = new LogPipeline(LogLevel.Information, [], [sink], new DefaultFormatter());
+        var queue  = new AsyncLogQueueWrapper(pipeline);
+        var logger = new SinkSharpLogger("Test", queue.Queue, LogLevel.Information);
+
+        string traceId, spanId;
+        using (var activity = source.StartActivity("caller-operation"))
+        {
+            activity.Should().NotBeNull("the listener above should force an Activity to actually start");
+            traceId = activity!.TraceId.ToString();
+            spanId  = activity.SpanId.ToString();
+            logger.Log(LogLevel.Information, "test message");
+        } // Activity has disposed — Activity.Current is back to null on THIS thread now, before
+          // the drainer thread has necessarily even picked the event up.
+
+        // Give drainer time to process
+        Thread.Sleep(200);
+
+        captured.Should().NotBeEmpty();
+        captured[0].Properties.Should().ContainKey("trace.id");
+        captured[0].Properties.Should().ContainKey("span.id");
+        captured[0].Properties["trace.id"].Should().Be(traceId);
+        captured[0].Properties["span.id"].Should().Be(spanId);
+        captured[0].TraceId.Should().Be(traceId);
+        captured[0].SpanId.Should().Be(spanId);
+
+        queue.Dispose();
+    }
+
     private sealed class CaptureSink(List<LogEvent> captured) : SinkSharp.Core.Abstractions.ISink
     {
         public string Name => "Capture";

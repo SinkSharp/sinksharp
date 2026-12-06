@@ -207,6 +207,82 @@ public sealed class SinkSharpBuilderTests : IDisposable
         await builder.GetQueue().DisposeAsync();
     }
 
+    // ── BeginScope ──────────────────────────────────────────────────────────────
+    //
+    // Regression coverage for a bug where ScopeDisposable captured the AsyncLocal stack's
+    // depth *after* BeginScope pushed the scope's keys instead of before. Disposing the
+    // `using` block then popped nothing (stack.Count was already equal to the captured
+    // depth), so every scoped property leaked into every subsequent log call on that async
+    // flow — not just for the lifetime of the scope, but for the rest of the process on
+    // that logical call chain.
+
+    [Fact]
+    public async Task BeginScope_PropertyIsVisibleWhileScopeIsOpen_AndGoneAfterDispose()
+    {
+        var captured = new List<LogEvent>();
+        var sink     = new CaptureSink(captured);
+
+        var builder = SinkSharpBuilder.Create().WriteTo(sink);
+        var logger  = builder.BuildLogger("Cat");
+
+        using (logger.BeginScope(new Dictionary<string, object> { ["CorrelationId"] = "req-0007" }))
+        {
+            logger.Log(LogLevel.Information, "inside scope");
+        }
+        logger.Log(LogLevel.Information, "after scope");
+
+        await Task.Delay(200, CancellationToken.None);
+
+        captured.Should().HaveCount(2);
+        captured[0].Properties.Should().ContainKey("CorrelationId");
+        captured[0].Properties["CorrelationId"].Should().Be("req-0007");
+
+        // The regression: this used to still contain "CorrelationId" because Dispose()
+        // never popped it off the stack.
+        captured[1].Properties.Should().NotContainKey("CorrelationId");
+
+        await builder.GetQueue().DisposeAsync();
+    }
+
+    [Fact]
+    public async Task BeginScope_NestedScopes_PopInLifoOrderAndLeaveNothingBehind()
+    {
+        var captured = new List<LogEvent>();
+        var sink     = new CaptureSink(captured);
+
+        var builder = SinkSharpBuilder.Create().WriteTo(sink);
+        var logger  = builder.BuildLogger("Cat");
+
+        using (logger.BeginScope(new Dictionary<string, object> { ["Outer"] = "outer-val" }))
+        {
+            logger.Log(LogLevel.Information, "outer only");
+            using (logger.BeginScope(new Dictionary<string, object> { ["Inner"] = "inner-val" }))
+            {
+                logger.Log(LogLevel.Information, "outer and inner");
+            }
+            logger.Log(LogLevel.Information, "outer only again");
+        }
+        logger.Log(LogLevel.Information, "no scope");
+
+        await Task.Delay(200, CancellationToken.None);
+
+        captured.Should().HaveCount(4);
+
+        captured[0].Properties.Should().ContainKey("Outer");
+        captured[0].Properties.Should().NotContainKey("Inner");
+
+        captured[1].Properties.Should().ContainKey("Outer");
+        captured[1].Properties.Should().ContainKey("Inner");
+
+        captured[2].Properties.Should().ContainKey("Outer");
+        captured[2].Properties.Should().NotContainKey("Inner");
+
+        captured[3].Properties.Should().NotContainKey("Outer");
+        captured[3].Properties.Should().NotContainKey("Inner");
+
+        await builder.GetQueue().DisposeAsync();
+    }
+
     // ── Multiple sinks ─────────────────────────────────────────────────────────
 
     [Fact]
@@ -226,6 +302,109 @@ public sealed class SinkSharpBuilderTests : IDisposable
         captured2.Should().HaveCount(1);
 
         await builder.GetQueue().DisposeAsync();
+    }
+
+    // ── Shutdown-cancellation safety for slow sinks (duplicate-delivery prevention) ─────────────
+    //
+    // Regression coverage for a bug where LogPipeline.ProcessAsync retried ANY sink whose
+    // EmitAsync was cancelled during DrainAndStopAsync — including a sink whose operation had
+    // already started and was genuinely in flight. For a sink whose underlying work cannot
+    // actually be un-sent once started (a network client that already handed a request off to
+    // its transport — e.g. a Kafka produce already queued with librdkafka), that retry delivers
+    // the same event a second time: cancelling the LOCAL .NET await doesn't retract the remote
+    // side effect. Found via a SinkSharp.Sinks.Kafka sample where calling DrainAndStopAsync()
+    // while the very first produce was still stalled waiting on Kafka's idempotence-PID
+    // negotiation caused that event to appear on the topic twice.
+    //
+    // The first fix for this made ProcessAsync never retry ANY sink cancelled mid-flight — which
+    // in turn broke this project's own AsyncLogQueueTests durability tests, which rely on exactly
+    // that retry to avoid losing events for an in-memory sink (DelayThenRecordSink) whose write
+    // only commits strictly after its cancellable await, so retrying it is provably safe. Neither
+    // "always retry" nor "never retry" is correct for every sink — it's sink-specific, which is
+    // why ISink.SupportsSafeShutdownRetry exists: each sink declares its own answer, defaulting to
+    // true (today's behavior, so DelayThenRecordSink and every other existing sink needs no
+    // change) and overridden to false only by a sink like KafkaLogSink where it's genuinely
+    // unsafe. The two tests below cover both sides of that distinction, using the same
+    // deliberately-slow sink shape (a bounded delay, long enough to still be in flight when the
+    // test cancels it) with only its declared opt-out differing.
+
+    [Fact]
+    public async Task ProcessAsync_SinkOptedOutAndGenuinelyInFlightWhenCancelled_IsNotRetried()
+    {
+        var slow         = new CountingSlowSink(supportsSafeShutdownRetry: false);
+        var fastCaptured = new List<LogEvent>();
+
+        var builder = SinkSharpBuilder.Create()
+            .WriteTo(new CaptureSink(fastCaptured)) // second sink — forces the multi-sink fan-out branch
+            .WriteTo(slow);
+        var queue  = builder.GetQueue();
+        var logger = builder.BuildLogger("Cat");
+
+        logger.Log(LogLevel.Information, "msg");
+
+        // Wait for the drainer to actually reach the slow sink's EmitAsync — i.e. the event is
+        // genuinely in flight there, not merely still sitting unprocessed in the channel — before
+        // triggering the cancellation this test is about.
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (Volatile.Read(ref slow.CallCount) == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        slow.CallCount.Should().Be(1, "the slow sink should have started before we cancel it");
+
+        await queue.DrainAndStopAsync(); // cancels the slow sink's in-flight await
+
+        slow.CallCount.Should().Be(1,
+            "a sink that opted out of SupportsSafeShutdownRetry must not be retried once its " +
+            "own operation was genuinely in flight when cancelled");
+    }
+
+    [Fact]
+    public async Task ProcessAsync_SinkDefaultOptInAndGenuinelyInFlightWhenCancelled_IsRetried()
+    {
+        var slow         = new CountingSlowSink(supportsSafeShutdownRetry: true); // the default
+        var fastCaptured = new List<LogEvent>();
+
+        var builder = SinkSharpBuilder.Create()
+            .WriteTo(new CaptureSink(fastCaptured))
+            .WriteTo(slow);
+        var queue  = builder.GetQueue();
+        var logger = builder.BuildLogger("Cat");
+
+        logger.Log(LogLevel.Information, "msg");
+
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (Volatile.Read(ref slow.CallCount) == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        slow.CallCount.Should().Be(1, "the slow sink should have started before we cancel it");
+
+        await queue.DrainAndStopAsync(); // cancels the slow sink's in-flight await, then retries it
+
+        slow.CallCount.Should().Be(2,
+            "a sink that left SupportsSafeShutdownRetry at its true default must still be " +
+            "retried once cancelled mid-flight — this is the existing durability guarantee " +
+            "every other sink (including AsyncLogQueueTests' DelayThenRecordSink) relies on");
+    }
+
+    private sealed class CountingSlowSink(bool supportsSafeShutdownRetry) : ISink
+    {
+        public int CallCount;
+        public string Name => "Slow";
+        public bool SupportsSafeShutdownRetry => supportsSafeShutdownRetry;
+
+        public async ValueTask EmitAsync(LogEvent e, CancellationToken ct)
+        {
+            Interlocked.Increment(ref CallCount);
+            // A bounded (not infinite) delay: the FIRST call is awaited with the live,
+            // cancellable token and is expected to be cut short by the test's cancellation —
+            // simulating a sink whose operation is genuinely in flight (an awaited network
+            // call), as opposed to one that checks for cancellation and bails out before doing
+            // any real work. A RETRY, if one happens, is awaited with CancellationToken.None —
+            // using an infinite delay there would hang the retry (and this test) forever, so
+            // this completes on its own after a couple hundred milliseconds instead, keeping
+            // the "retried" test fast while still proving the retry actually ran to completion.
+            await Task.Delay(200, ct);
+        }
+
+        public ValueTask FlushAsync(CancellationToken ct = default) => default;
     }
 
     private sealed class CaptureSink(List<LogEvent> captured) : ISink

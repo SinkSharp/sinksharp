@@ -12,6 +12,7 @@ using SinkSharp.Benchmarks;
 //   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *Concurrent*
 //   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *Backpressure*
 //   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *AsyncWrapper*
+//   dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks -- --filter *KafkaSink*
 //
 // Output goes to: BenchmarkDotNet.Artifacts/results/
 // ─────────────────────────────────────────────────────────────────────────────

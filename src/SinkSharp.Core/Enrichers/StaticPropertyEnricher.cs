@@ -11,7 +11,7 @@ namespace SinkSharp.Core.Enrichers;
 /// (an app name, a deployment slot, a region) without writing a custom <see cref="IEnricher"/>.
 ///
 /// <code>
-/// .WithProperty("Application", "Campaign.Api")
+/// .WithProperty("Application", "AppName.Api")
 /// .WithProperty("Region", "APAC")
 /// </code>
 /// </summary>

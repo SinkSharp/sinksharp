@@ -171,7 +171,7 @@ public sealed class SinkSharpBuilder
     /// every log line from an app or component with a constant identifier.
     ///
     /// <code>
-    /// .WithProperty("Application", "Campaign.Api")
+    /// .WithProperty("Application", "AppName.Api")
     /// .WithProperty("Region", "APAC")
     /// </code>
     /// </summary>

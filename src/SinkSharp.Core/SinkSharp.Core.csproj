@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <Description>High-performance structured logging for .NET 9 and .NET 10. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, appsettings.json minimum-level configuration, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 dotnet10 sinksharp correlation requestid usercontext middleware configuration appsettings</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,6 +15,19 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.2.1 — Shutdown delivery guarantees, scope-property correctness, and distributed-trace correlation reaching every sink
+• Improved: shutdown now retries only the sink(s) whose work was safely interrupted, so a slow sink no longer risks delivering the same event twice when DrainAndStopAsync() cancels an in-flight call — a sink whose request was already handed off to an external transport (a Kafka produce already queued with librdkafka, for example) is treated differently from one that bails out before doing real work
+• Added: ISink.SupportsSafeShutdownRetry (default true) — lets each sink declare whether retrying it after an in-flight shutdown cancellation is safe, instead of the pipeline using one answer for every sink. Defaults preserve today's behavior for every existing sink; SinkSharp.Sinks.Kafka.KafkaLogSink opts out (false), since its produce calls may already have committed before cancellation is observed. A sink that opts out and is cancelled mid-flight is recorded as an unconfirmed sink failure instead of retried
+• Improved: ISinkSharpLogger.BeginScope(...) now correctly removes its pushed properties when the scope's using block disposes, matching PushProperty's existing behavior exactly — scoped properties now apply only for the lifetime of their scope
+• No API changes — BeginScope's property lifetime now matches what the using-block scoping already implied
+• Benefits every consumer of the standard ILogger.BeginScope(...) pattern — ASP.NET Core request-scoped logging, background-job correlation IDs, anything opening more than one scope over a thread or async flow's lifetime
+• New tests: BeginScope_PropertyIsVisibleWhileScopeIsOpen_AndGoneAfterDispose, BeginScope_NestedScopes_PopInLifoOrderAndLeaveNothingBehind
+• Added: distributed-trace correlation (trace.id/span.id) now flows all the way to every sink. SinkSharpLogger.BuildEvent captures Activity.Current's TraceId/SpanId on the CALLER thread — the same place and same reason CorrelationId already was — exposed as the new LogEvent.TraceId / LogEvent.SpanId properties (backed by Properties["trace.id"]/["span.id"]). Runs on every Log() call automatically, no configuration needed
+• SinkSharp.Sinks.Kafka.KafkaLogSink (both its JSON body's trace.id/span.id and its PartitionKey fallback) and SinkSharp.Sinks.OpenTelemetry's OtlpLogRecordBuilder now read LogEvent.TraceId/SpanId directly, so trace correlation reaches Kafka messages and OTLP log records consistently. Requires SinkSharp.Sinks.Kafka 1.0.0+ / SinkSharp.Sinks.OpenTelemetry 1.0.4+ to take effect in those packages
+• New test: Logger_CapturesActivityTraceId_OnCallerThread_EvenAfterActivityEnds (CorrelationContextTests.cs) — confirms the capture survives even when the Activity has already disposed before the drainer thread processes the event, mirroring the existing CorrelationId integration test
+• No breaking API changes overall — LogEvent.TraceId/SpanId are new, additive properties
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+
 v1.2.0 — Static properties, ambient property docs, and request-logging middleware
 • Added: SinkSharpBuilder.WithProperty(key, value) — stamps a fixed key/value pair on every log event, captured once at registration, with zero per-event re-evaluation cost
 • Added: app.UseSinkSharpRequestLogging(opts =&gt; ...) — logs one structured summary line per HTTP request (method, path, status code, elapsed time); runs in a finally block so the summary is still emitted when the pipeline throws; opts.GetLevel, opts.MessageTemplate, opts.IncludeQueryInRequestPath, and opts.EnrichDiagnosticContext (diag, httpContext) =&gt; ... are all configurable

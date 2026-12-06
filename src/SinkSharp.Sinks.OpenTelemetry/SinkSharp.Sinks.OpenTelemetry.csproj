@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.OpenTelemetry</PackageId>
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,6 +20,19 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
+v1.0.4 — Distributed-trace correlation now reaches every exported log record (requires SinkSharp.Core 1.2.1+)
+
+• Improved: trace.id/span.id are now reliably populated on every exported OTLP log record when
+  the caller has an active distributed-trace span. Activity.Current's TraceId/SpanId are captured
+  on the caller thread (in SinkSharpLogger.BuildEvent, SinkSharp.Core 1.2.1) — the same place and
+  reason CorrelationId already was — and carried on the event as LogEvent.TraceId/SpanId.
+  OtlpLogRecordBuilder now reads those directly instead of Activity.Current, which is only valid
+  on the thread that started the span. SinkSharp.Sinks.Kafka's KafkaLogSink received the matching
+  fix in the same release cycle
+• No wire-format or public API change on this package's side — same attribute keys
+  (trace.id/span.id), now populated consistently
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+
 v1.0.3 — Fewer allocations in the OTLP Protobuf writer
 
 • Changed: the internal Protobuf writer (ProtoWriter) now builds each message in a buffer
@@ -38,8 +51,8 @@ See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANG
 v1.0.1 — Wire format fix and gRPC transport improvements
 
 • Fixed OTLP binary Protobuf field numbers to match current opentelemetry-proto spec:
-  severity_number = field 2, severity_text = field 3 (field 4 is reserved in the proto)
-  Previously used wrong field numbers which caused "wrong wireType" errors on all backends
+  severity_number = field 2, severity_text = field 3 (field 4 is reserved in the proto),
+  ensuring compatibility with all OTLP backends
 • Fixed gRPC transport for plain http:// endpoints (port 4317):
   Added EnableMultipleHttp2Connections=true and HttpVersionPolicy.RequestVersionOrHigher
   so .NET uses HTTP/2 instead of downgrading to HTTP/1.1 on non-TLS gRPC connections

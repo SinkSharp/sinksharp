@@ -63,15 +63,21 @@ internal static class OtlpLogRecordBuilder
                 attrs["trace.id"] = corrId;
         }
 
-        // Active span context — links log record to the current distributed trace
-        var activity = Activity.Current;
-        if (activity is not null)
-        {
-            if (activity.TraceId != default)
-                attrs["trace.id"] = activity.TraceId.ToString();
-            if (activity.SpanId != default)
-                attrs["span.id"] = activity.SpanId.ToString();
-        }
+        // Active span context — links log record to the current distributed trace.
+        //
+        // (2026-12-04) This used to read Activity.Current directly, right here. That's wrong:
+        // Build() runs on the background drainer thread, by which point the caller's
+        // `using (activitySource.StartActivity(...))` scope has already disposed — Activity.Current
+        // is AsyncLocal-backed and does not survive that hop, so this was always null here and
+        // silently never fired, regardless of whether the caller had an active Activity.
+        // SinkSharp.Sinks.Kafka's KafkaLogSink had the identical bug for the same reason. Fixed at
+        // the source: Activity.Current is now captured on the CALLER thread in
+        // SinkSharpLogger.BuildEvent (the same place and reason CorrelationId is), and carried on
+        // the event as e.TraceId/e.SpanId. Set it here, before the Properties foreach below, so it
+        // still overrides the CorrelationId-derived trace.id fallback above exactly as before when
+        // a real Activity was active.
+        if (e.TraceId is { } traceId) attrs["trace.id"] = traceId;
+        if (e.SpanId  is { } spanId)  attrs["span.id"]  = spanId;
 
         // All enricher properties — CorrelationId, UserId, RequestPath, ElapsedMs,
         // AppName, Environment, MachineName, and any custom enricher values
