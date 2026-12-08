@@ -29,6 +29,7 @@
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.Slack\SinkSharp.Sinks.Slack.csproj" />
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.MicrosoftTeams\SinkSharp.Sinks.MicrosoftTeams.csproj" />
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.Kafka\SinkSharp.Sinks.Kafka.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.NATS\SinkSharp.Sinks.NATS.csproj" />
   </ItemGroup>
 
    

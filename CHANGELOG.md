@@ -17,6 +17,26 @@
 
 ---
 
+## [SinkSharp.Sinks.NATS 1.0.0] — 2026-12-07 — Initial release
+
+### Added
+- **`NatsLogSink`** — publishes log events as JSON (same CLEF-like shape as `SinkSharp.Sinks.File`/`SinkSharp.Sinks.Kafka`) to a NATS subject via the official `NATS.Net` client. Alongside `SinkSharp.Sinks.Kafka`, the second SinkSharp package with an external dependency.
+- Typed `DeliveryMode`: `Core` (fire-and-forget, fastest, no persistence) or `JetStream` (persisted to an existing stream, acknowledged, deduplicated via the standard `Nats-Msg-Id` header).
+- Fixed subject via `SubjectName` by default, or a per-event `Subject` selector for dynamic routing (by category, tenant, etc.) — `Subject` takes precedence over `SubjectName` when both are set.
+- Native NATS message headers (`level`/`category`/`eventId`) alongside the JSON body, on by default — toggle with `IncludeHeaders`.
+- Trace-context correlation (`trace.id`/`span.id`), the same convention `SinkSharp.Sinks.Kafka` and `SinkSharp.Sinks.OpenTelemetry` use.
+- First-class auth properties (`Token`, `Username`/`Password`, `NKeySeed`, `CredentialsFile`) and TLS properties (`TlsMode`, `TlsCertFile`/`TlsKeyFile`/`TlsCaFile`) for secured servers — no need to reach for `AdditionalConfig`.
+- JetStream deduplication via a configurable `MessageId` selector (defaults to `EventId`), sent as the `Nats-Msg-Id` header.
+- **`TestConnectionAsync()`** to verify connectivity up front instead of discovering a bad config on the first failed publish.
+- **`MaxPayloadBytes`** to truncate or drop oversized fields instead of failing the publish outright when a message would exceed the server's `max_payload`, same truncate/drop/shrink behavior as the Kafka sink.
+- Bring your own `NatsConnection`, or an `AdditionalConfig` (`NatsOpts`) for any client setting not otherwise exposed.
+- `OnDisconnected`/`OnReconnected`/`OnError` connection-lifecycle hooks.
+- `ISink.SupportsSafeShutdownRetry` is `true` for `Core` mode (no persistence to duplicate) and `false` for `JetStream` mode (a publish already handed to the client may already be durably stored before local cancellation is observed).
+- A broker-rejected publish or a failed JetStream ack throws, so the pipeline's own sink-failure handling logs it — same as every other sink.
+- `DisposeAsync` is safe to call more than once — only the first call flushes/disposes an owned connection.
+
+---
+
 ## [SinkSharp.Sinks.Kafka 1.0.1] — 2026-12-07 — Third-party notices and documentation fixes
 
 ### Added

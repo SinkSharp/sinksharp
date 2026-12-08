@@ -27,6 +27,9 @@ name: Publish to NuGet
 #   git tag kafka/v1.0.0 && git push origin kafka/v1.0.0
 #     → publishes SinkSharp.Sinks.Kafka only
 #
+#   git tag nats/v1.0.0 && git push origin nats/v1.0.0
+#     → publishes SinkSharp.Sinks.NATS only
+#
 # This prevents re-publishing packages that haven't changed
 # (NuGet rejects duplicates, but explicit control is cleaner).
 
@@ -43,6 +46,7 @@ on:
       - 'slack/v*'
       - 'teams/v*'
       - 'kafka/v*'
+      - 'nats/v*'
 
 jobs:
   # ── Job 1: build + test (gate) ──────────────────────────────────────────────
@@ -117,6 +121,7 @@ jobs:
             slack)     SRC="src/SinkSharp.Sinks.Slack"              ; NAME="SinkSharp.Sinks.Slack"              ;;
             teams)     SRC="src/SinkSharp.Sinks.MicrosoftTeams"     ; NAME="SinkSharp.Sinks.MicrosoftTeams"     ;;
             kafka)     SRC="src/SinkSharp.Sinks.Kafka"               ; NAME="SinkSharp.Sinks.Kafka"               ;;
+            nats)      SRC="src/SinkSharp.Sinks.NATS"                ; NAME="SinkSharp.Sinks.NATS"                ;;
             *)         echo "Unknown tag prefix: $PREFIX"; exit 1  ;;
           esac
 
