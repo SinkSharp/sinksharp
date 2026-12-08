@@ -50,6 +50,7 @@ jobs:
           dotnet pack src/SinkSharp.Sinks.Slack              -c Release -o ./ci-nupkg --no-build
           dotnet pack src/SinkSharp.Sinks.MicrosoftTeams     -c Release -o ./ci-nupkg --no-build
           dotnet pack src/SinkSharp.Sinks.Kafka              -c Release -o ./ci-nupkg --no-build
+          dotnet pack src/SinkSharp.Sinks.NATS               -c Release -o ./ci-nupkg --no-build
 
       - name: List produced packages
         run: ls -lh ./ci-nupkg/*.nupkg

@@ -42,6 +42,7 @@ See [benchmarks/README.md](benchmarks/README.md) for full methodology and raw nu
 | [SinkSharp.Sinks.Slack](src/SinkSharp.Sinks.Slack) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Slack.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Slack) | Push alerting — Slack Incoming Webhook, no OAuth or bot token |
 | [SinkSharp.Sinks.MicrosoftTeams](src/SinkSharp.Sinks.MicrosoftTeams) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.MicrosoftTeams.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.MicrosoftTeams) | Push alerting — Teams channel Workflow webhook, Adaptive Card |
 | [SinkSharp.Sinks.Kafka](src/SinkSharp.Sinks.Kafka) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Kafka.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Kafka) | Publishes log events as JSON to an Apache Kafka topic, via Confluent.Kafka |
+| [SinkSharp.Sinks.NATS](src/SinkSharp.Sinks.NATS) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.NATS.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.NATS) | Publishes log events as JSON to a NATS subject, via NATS.Net, with optional JetStream persistence |
 
 ---
 
@@ -516,6 +517,40 @@ Same CLEF-like JSON shape as the File sink, per-event partition key defaulting t
 - **Graceful handling of oversized payloads** — an oversized property is dropped individually with the rest of the message intact, instead of failing the whole log event
 
 See [SinkSharp.Sinks.Kafka](src/SinkSharp.Sinks.Kafka) for the full reference, and [SinkSharp.KafkaSample](samples/SinkSharp.KafkaSample) for a runnable example against a local Docker broker.
+
+---
+
+## NATS — stream logs to a subject
+
+Alongside `SinkSharp.Sinks.Kafka`, the second SinkSharp package with an external dependency — publishes every log event as JSON to a NATS subject via the official `NATS.Net` client, with an optional JetStream mode for persisted, acknowledged delivery.
+
+```bash
+dotnet add package SinkSharp.Sinks.NATS
+```
+
+```csharp
+builder.Services.AddSinkSharp(options => options
+    .WriteTo(new ColoredConsoleSink())
+    .WriteTo(new NatsLogSink(new NatsLogSinkOptions
+    {
+        Url = "nats://localhost:4222",
+        SubjectName = "myapp.logs",
+    })));
+```
+
+Same CLEF-like JSON shape as the File and Kafka sinks, a fixed subject by default with an optional per-event selector for dynamic routing, first-class auth/TLS properties for secured servers, native NATS message headers, trace-context correlation (`trace.id`/`span.id`), a `TestConnectionAsync()` startup check, and a `MaxPayloadBytes` guard that truncates or drops oversized fields instead of failing the publish.
+
+**The options that actually matter for production:**
+
+- **Typed delivery modes** — pick `Core` (fire-and-forget, fastest) or `JetStream` (persisted, acknowledged, deduplicated) by name, instead of assembling the distinction yourself
+- **Fixed subject by default, per-event selector when you need it** — `SubjectName` covers the common single-subject setup; supply `Subject` instead (or alongside) for per-category, per-tenant, or otherwise dynamic routing, with zero extra wiring
+- **Trace correlation out of the box** — `trace.id`/`span.id` ride along on every message automatically whenever there's an active distributed trace, the same convention `SinkSharp.Sinks.Kafka` and `SinkSharp.Sinks.OpenTelemetry` use
+- **JetStream deduplication** — a configurable message-ID selector (defaults to the event ID) sent as the standard `Nats-Msg-Id` header, so a repeat within the stream's dedup window is rejected by the server instead of stored twice
+- **Typed security for every real-world setup** — token, username/password, NKey, and JWT-credentials-file authentication, plus TLS (including mutual TLS), are first-class configuration options, not something you assemble from a generic settings object
+- **Two escape hatches, not one** — `AdditionalConfig` for any advanced client setting not yet exposed as a typed option, and a fully bring-your-own, externally-owned connection for complete control when you need it
+- **Graceful handling of oversized payloads** — an oversized property is dropped individually with the rest of the message intact, instead of failing the whole log event
+
+See [SinkSharp.Sinks.NATS](src/SinkSharp.Sinks.NATS) for the full reference.
 
 ---
 

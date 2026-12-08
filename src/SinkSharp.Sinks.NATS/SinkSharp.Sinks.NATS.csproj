@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>SinkSharp.Sinks.NATS</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <Description>NATS sink for SinkSharp. Publishes log events as JSON to a NATS subject via the official NATS.Net client, with optional JetStream persistence — the second SinkSharp package with an external dependency, alongside SinkSharp.Sinks.Kafka.</Description>
+    <PackageTags>logging sinksharp nats jetstream streaming dotnet dotnet9 dotnet10 structured-logging seq-alternative</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• NatsLogSink — publishes log events as JSON (same CLEF-like shape as SinkSharp.Sinks.File) to a NATS subject via the official NATS.Net client
+• Typed DeliveryMode: Core (fire-and-forget, fastest, no persistence) or JetStream (persisted to an existing stream, acknowledged, deduplicated via Nats-Msg-Id) — reusing SinkSharp.Sinks.Kafka's exporter skeleton and positioning
+• Fixed subject via SubjectName by default, or a per-event Subject selector for dynamic routing (by category, tenant, etc.) — Subject takes precedence over SubjectName when both are set
+• Native NATS message headers (level/category/eventId) alongside the JSON body, on by default; toggle with IncludeHeaders
+• Trace-context correlation (trace.id/span.id from LogEvent.TraceId/SpanId), the same convention SinkSharp.Sinks.Kafka and SinkSharp.Sinks.OpenTelemetry use
+• First-class auth properties (Token, Username/Password, NKeySeed, CredentialsFile) and TLS properties (TlsMode, CertFile/KeyFile/CaFile) for secured clusters — no need to reach for AdditionalConfig
+• JetStream deduplication via a configurable MessageId selector (defaults to EventId), sent as the Nats-Msg-Id header
+• TestConnectionAsync() to verify cluster connectivity up front instead of discovering a bad config on the first failed publish
+• MaxPayloadBytes to truncate or drop oversized fields instead of failing the whole publish when a message would exceed the server's max_payload, same truncate/drop/shrink behavior as the Kafka sink
+• Bring your own NatsConnection, or an AdditionalConfig (NatsOpts) for any client setting not otherwise exposed
+• OnDisconnected/OnReconnected/OnError connection-lifecycle hooks
+• Declares ISink.SupportsSafeShutdownRetry = false for JetStream mode (a publish already handed to the client may already be durably stored before local cancellation is observed) and true for Core mode (no persistence to duplicate)
+• Throws on a rejected or undeliverable message, same as every other sink's failure handling — never crashes the pipeline
+• DisposeAsync is safe to call more than once — only the first call flushes/disposes an owned connection
+    </PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NATS.Net" Version="3.3.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
+  </ItemGroup>
+</Project>
