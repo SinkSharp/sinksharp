@@ -189,6 +189,58 @@ public sealed class PiiMaskingTests
         result.Should().Be("Version 1.0.2 released");
     }
 
+    // ── GUID / trace-id false-positive guard ───────────────────────────────────
+    // Regression tests for a real bug: the phone/credit-card/SSN patterns above
+    // only guard against adjacent *digits*, not adjacent hex letters, and their
+    // separators between digit groups are optional — so a GUID or raw hex
+    // trace/span ID containing a run of ~10+ decimal digits was getting partially
+    // overwritten by the phone pattern (e.g. "...9c22-1234567890b9" became
+    // "...9c22-***-***-****b9").
+
+    [Theory]
+    [InlineData("user=5e4d455e-3a21-4f10-9c22-1234567890b9")]
+    [InlineData("5e4d455e-3a21-4f10-9c22-1234567890b9")]
+    [InlineData("a1b2c3d4-e5f6-4789-a012-3456789abcde")]
+    public void Mask_Guid_NotMasked(string input)
+    {
+        PiiMaskingEnricher.Mask(input).Should().Be(input);
+    }
+
+    [Theory]
+    [InlineData("trace.id: 4bf923571234567890cb11e4736a3ce9")]
+    [InlineData("span.id: 1234567890ab")]
+    [InlineData("span.id: 00f067aa0ba902b7")]
+    public void Mask_HexTraceOrSpanId_NotMasked(string input)
+    {
+        PiiMaskingEnricher.Mask(input).Should().Be(input);
+    }
+
+    [Fact]
+    public void Mask_GuidAndRealPii_OnlyPiiMasked()
+    {
+        var input  = "user=5e4d455e-3a21-4f10-9c22-1234567890b9 emailed alice@test.com";
+        var result = PiiMaskingEnricher.Mask(input);
+
+        result.Should().Contain("5e4d455e-3a21-4f10-9c22-1234567890b9", "the GUID must survive untouched");
+        result.Should().Contain("***@***.***");
+        result.Should().NotContain("alice@test.com");
+    }
+
+    [Fact]
+    public void Enrich_TraceIdProperty_NotMasked()
+    {
+        // Mirrors how SinkSharpLogger populates logEvent.Properties["trace.id"]
+        // from Activity.TraceId.ToString() (a 32-char lowercase hex string).
+        var enricher = new PiiMaskingEnricher();
+        var ev       = new LogEvent(LogLevel.Information, "request handled", [], null, null);
+        var bag      = new TestPropertyBag(ev);
+        ev.Properties["trace.id"] = "4bf923571234567890cb11e4736a3ce9";
+
+        enricher.Enrich(ev, bag);
+
+        ev.Properties["trace.id"].Should().Be("4bf923571234567890cb11e4736a3ce9");
+    }
+
     private sealed class CaptureSink(List<LogEvent> captured) : ISink
     {
         public string Name => "Capture";

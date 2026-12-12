@@ -13,7 +13,8 @@
     <!-- xunit.v3 — native MTP runner, no Microsoft.NET.Test.Sdk or VSTest adapter needed -->
     <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="9.0.23" />
     <PackageReference Include="xunit.v3" Version="4.0.3" />
-    <PackageReference Include="FluentAssertions" Version="8.11.0" />
+    <!-- AwesomeAssertions: Apache-2.0 community fork of FluentAssertions, same FluentAssertions namespace/API (8.x line) -->
+    <PackageReference Include="AwesomeAssertions" Version="8.2.0" />
     <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.3.14" />
     <!-- ConfigurationBuilder / AddInMemoryCollection, for SinkSharpConfigurationExtensionsTests -->
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.15" />

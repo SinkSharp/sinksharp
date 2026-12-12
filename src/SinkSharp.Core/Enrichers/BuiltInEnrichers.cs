@@ -95,8 +95,25 @@ public sealed class PiiMaskingEnricher : IEnricher
         (new Regex(@"(?<!\d)(\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}(?!\d)",
             RegexOptions.Compiled), "***-***-****"),
     ];
+
     /// <summary>
-    /// 
+    /// Matches GUIDs (8-4-4-4-12 hex) and other hex identifiers (trace IDs, span IDs,
+    /// correlation IDs, etc. — any run of 8+ hex characters containing at least one
+    /// A-F letter). These are protected from the decimal-only rules above before they
+    /// run: a GUID or hex trace/span ID frequently contains a run of pure decimal
+    /// digits long enough to accidentally match the phone/SSN/credit-card shape, since
+    /// those patterns' separators between digit groups are optional and don't require
+    /// an actual hyphen to be present. A purely-numeric hex ID (no A-F letters at all)
+    /// is a rare coincidence this guard can't distinguish from a real number and is
+    /// not specifically protected.
+    /// </summary>
+    private static readonly Regex HexIdToken = new(
+        @"\b(?:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}" +
+        @"|(?=[0-9A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{8,})\b",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    ///
     /// </summary>
     /// <param name="logEvent"></param>
     /// <param name="bag"></param>
@@ -116,8 +133,26 @@ public sealed class PiiMaskingEnricher : IEnricher
     /// <summary>Masks PII patterns in a raw string. Can be called independently.</summary>
     public static string Mask(string input)
     {
+        // Protect GUIDs and hex trace/span/correlation IDs before running the
+        // decimal-only rules below, so they don't get partially overwritten by the
+        // phone/SSN/credit-card patterns (see HexIdToken's doc comment for why).
+        List<string>? protectedTokens = null;
+        input = HexIdToken.Replace(input, m =>
+        {
+            protectedTokens ??= [];
+            protectedTokens.Add(m.Value);
+            return $"\u0000HEXID{protectedTokens.Count - 1}\u0000";
+        });
+
         foreach (var (pattern, mask) in Rules)
             input = pattern.Replace(input, mask);
+
+        if (protectedTokens is not null)
+        {
+            for (var i = 0; i < protectedTokens.Count; i++)
+                input = input.Replace($"\u0000HEXID{i}\u0000", protectedTokens[i]);
+        }
+
         return input;
     }
 }

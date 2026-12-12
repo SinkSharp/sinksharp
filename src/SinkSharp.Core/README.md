@@ -334,6 +334,11 @@ dotnet run -c Release --project benchmarks/SinkSharp.Benchmarks
 
 ## Release notes
 
+### v1.2.2
+- **Fixed: `WithPiiMasking()` could corrupt GUIDs and trace/span IDs.** The phone/SSN/credit-card patterns only guarded against adjacent *digits*, not adjacent hex letters, and their digit-group separators are optional — so a GUID or a raw hex trace/span ID containing a run of roughly 10+ consecutive decimal digits could be partially overwritten (e.g. a GUID ending in `...9c22-1234567890b9` came out as `...9c22-***-***-****b9`). GUIDs and hex identifiers (any run of 8+ hex characters containing at least one `A-F` letter) are now protected from those patterns before they run, then restored afterward — real phone numbers, SSNs, and credit cards are still masked exactly as before.
+- New tests: `Mask_Guid_NotMasked`, `Mask_HexTraceOrSpanId_NotMasked`, `Mask_GuidAndRealPii_OnlyPiiMasked`, `Enrich_TraceIdProperty_NotMasked`.
+- No breaking API changes — `Mask()`'s signature and behavior for genuine PII are unchanged.
+
 ### v1.2.1
 - **Improved: shutdown retry targeting.** `DrainAndStopAsync()` now retries only the sink(s) whose work was safely interrupted, so a slow sink no longer risks delivering the same event twice when a shutdown cancellation lands in the middle of its call.
 - **Added: `ISink.SupportsSafeShutdownRetry`** (default `true`) — lets each sink declare whether retrying it after an in-flight shutdown cancellation is safe, instead of the pipeline using one answer for every sink. `SinkSharp.Sinks.Kafka.KafkaLogSink` opts out (`false`), since its produce calls may already have committed before cancellation is observed — a sink that opts out and is cancelled mid-flight is recorded as an unconfirmed sink failure instead of retried.

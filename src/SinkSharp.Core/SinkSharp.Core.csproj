@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Core</PackageId>
-    <Version>1.2.1</Version>
+    <Version>1.2.2</Version>
     <Description>High-performance structured logging for .NET 9 and .NET 10. Striped async channel queue, MessageTemplate caching, object pooling, PII masking, correlation ID auto-propagation, per-sink minimum levels, per-category log levels, appsettings.json minimum-level configuration, HTTP context enrichers (RequestId, UserContext), one-line correlation middleware, and built-in ASP.NET Core health check. MEL ILogger&lt;T&gt; compatible — drop-in replacement for Serilog/NLog.</Description>
     <PackageTags>logging structured-logging async high-performance MEL dotnet dotnet9 dotnet10 sinksharp correlation requestid usercontext middleware configuration appsettings</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,6 +15,12 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.2.2 — Fixed a PII-masking bug that could corrupt GUIDs and trace/span IDs
+• Fixed: WithPiiMasking() could partially overwrite GUIDs and hex trace/span IDs. The phone/SSN/credit-card patterns only guarded against adjacent digits, not adjacent hex letters, and their digit-group separators are optional — so a GUID or raw hex identifier containing a run of roughly 10+ consecutive decimal digits could be partially masked (for example a GUID ending in ...9c22-1234567890b9 came out as ...9c22-***-***-****b9). GUIDs and hex identifiers (any run of 8+ hex characters containing at least one A-F letter) are now protected from those patterns before they run, then restored afterward
+• Real phone numbers, SSNs, credit cards, and emails are still masked exactly as before — no change to genuine PII-masking behavior
+• New tests: Mask_Guid_NotMasked, Mask_HexTraceOrSpanId_NotMasked, Mask_GuidAndRealPii_OnlyPiiMasked, Enrich_TraceIdProperty_NotMasked
+• No breaking API changes
+
 v1.2.1 — Shutdown delivery guarantees, scope-property correctness, and distributed-trace correlation reaching every sink
 • Improved: shutdown now retries only the sink(s) whose work was safely interrupted, so a slow sink no longer risks delivering the same event twice when DrainAndStopAsync() cancels an in-flight call — a sink whose request was already handed off to an external transport (a Kafka produce already queued with librdkafka, for example) is treated differently from one that bails out before doing real work
 • Added: ISink.SupportsSafeShutdownRetry (default true) — lets each sink declare whether retrying it after an in-flight shutdown cancellation is safe, instead of the pipeline using one answer for every sink. Defaults preserve today's behavior for every existing sink; SinkSharp.Sinks.Kafka.KafkaLogSink opts out (false), since its produce calls may already have committed before cancellation is observed. A sink that opts out and is cancelled mid-flight is recorded as an unconfirmed sink failure instead of retried

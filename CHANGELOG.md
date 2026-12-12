@@ -1,3 +1,12 @@
+## [SinkSharp.Core 1.2.2] — 2026-12-10 — Fixed a PII-masking bug that could corrupt GUIDs and trace/span IDs
+
+### Fixed
+- **`WithPiiMasking()` could partially overwrite GUIDs and hex trace/span IDs.** The phone/SSN/credit-card patterns in `PiiMaskingEnricher` only guarded against adjacent *digits* (`\b`/`(?!\d)`), not adjacent hex letters, and their digit-group separators are optional — so a GUID or a raw hex identifier (trace ID, span ID, correlation ID) containing a run of roughly 10+ consecutive decimal digits could be partially matched by the phone pattern, for example a GUID ending in `...9c22-1234567890b9` coming out as `...9c22-***-***-****b9`, or a hex span ID like `1234567890ab` coming out as `***-***-****ab`.
+- **Fix: GUIDs and hex identifiers are now protected before the decimal-only rules run.** A new `HexIdToken` guard matches full GUIDs (8-4-4-4-12 hex) and any standalone run of 8+ hex characters containing at least one `A`-`F` letter (covers 32-char and 16-char hex trace/span IDs in `Activity.TraceId.ToString()`/`SpanId.ToString()` format, among others), temporarily replaces them with a sentinel placeholder, runs the existing email/credit-card/SSN/phone rules, then restores the original token. Real phone numbers, SSNs, credit cards, and emails are masked exactly as before — this only changes what counts as "not PII."
+- A purely-numeric hex identifier (no `A`-`F` letters at all — a rare coincidence) is not specifically protected by this guard, since there's no way to distinguish it from a genuine number; not considered worth the added complexity given how rare it is in practice.
+- New tests in `PiiMaskingTests.cs`: `Mask_Guid_NotMasked`, `Mask_HexTraceOrSpanId_NotMasked`, `Mask_GuidAndRealPii_OnlyPiiMasked`, `Enrich_TraceIdProperty_NotMasked` — the last one mirrors exactly how `SinkSharpLogger` populates `logEvent.Properties["trace.id"]` from `Activity.TraceId.ToString()`.
+- No breaking API changes — `PiiMaskingEnricher.Mask(string)`'s signature and behavior for genuine PII are unchanged.
+
 ## [SinkSharp.Core 1.2.1] — 2026-12-03 — Shutdown delivery guarantees, scope-property correctness, and distributed-trace correlation reaching every sink
 
 ### Fixed

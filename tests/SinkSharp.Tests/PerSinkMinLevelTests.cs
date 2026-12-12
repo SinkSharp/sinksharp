@@ -132,7 +132,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Error,        "error message");
         logger.Log(LogLevel.Critical,     "critical message");
 
-        await Task.Delay(300, CancellationToken.None);
+        await WaitUntilAsync(() => fileLogs.Count >= 3);
 
         // Assert
         fileLogs.Should().HaveCount(3, "only Warning/Error/Critical pass the per-sink guard");
@@ -163,7 +163,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Warning,      "warning");
         logger.Log(LogLevel.Error,        "error");
 
-        await Task.Delay(300, CancellationToken.None);
+        await WaitUntilAsync(() => consoleLogs.Count >= 4 && fileLogs.Count >= 2);
 
         consoleLogs.Should().HaveCount(4, "console receives Debug+");
         fileLogs.Should().HaveCount(2,    "file receives Warning+");
@@ -184,7 +184,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Debug,    "debug");
         logger.Log(LogLevel.Warning,  "warning");
 
-        await Task.Delay(300, CancellationToken.None);
+        await WaitUntilAsync(() => captured.Count >= 2);
 
         captured.Should().HaveCount(2, "WriteTo without minLevel never filters");
 
@@ -206,7 +206,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Information,  "info — dropped by global");
         logger.Log(LogLevel.Warning,      "warning — passes both");
 
-        await Task.Delay(300, CancellationToken.None);
+        await WaitUntilAsync(() => captured.Count >= 1);
 
         captured.Should().HaveCount(1, "global level gates before per-sink level");
         captured[0].Level.Should().Be(LogLevel.Warning);
@@ -234,7 +234,7 @@ public sealed class PerSinkMinLevelTests
         logger.Log(LogLevel.Error,    "e");
         logger.Log(LogLevel.Critical, "c");
 
-        await Task.Delay(300, CancellationToken.None);
+        await WaitUntilAsync(() => logs1.Count >= 4 && logs2.Count >= 2 && logs3.Count >= 4);
 
         logs1.Should().HaveCount(4, "sink1: Debug+");
         logs2.Should().HaveCount(2, "sink2: Error+");
@@ -244,6 +244,24 @@ public sealed class PerSinkMinLevelTests
     }
 
     // ── Helper ────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Polls <paramref name="condition"/> instead of a fixed delay, so the test
+    /// returns as soon as the pipeline's background drain loop has caught up
+    /// (typically a few ms) rather than always waiting a fixed 300ms, and still
+    /// tolerates a slow/loaded CI runner instead of flaking when 300ms isn't enough.
+    /// Adds a short settle window after the condition first passes, so a
+    /// trailing/over-count event arriving immediately after isn't missed by the
+    /// caller's exact-count assertion.
+    /// </summary>
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(2));
+        while (!condition() && DateTime.UtcNow < deadline)
+            await Task.Delay(10, CancellationToken.None);
+
+        await Task.Delay(20, CancellationToken.None); // settle window
+    }
 
     private sealed class CaptureSink(List<LogEvent> captured) : ISink
     {
