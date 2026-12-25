@@ -2,7 +2,7 @@
       <PropertyGroup>
     <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
     <PackageId>SinkSharp.Sinks.Dashboard</PackageId>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Description>Embedded real-time log dashboard for SinkSharp. Mounts on your existing ASP.NET Core app at the same host and port — no extra process, no extra port, no separate log viewer licence required. Features: real-time SignalR streaming, 500-event circular buffer replay, level and service filters, full-text and regex search, correlation ID copy to clipboard, shareable URL with active filters, JSON and CSV export, reconnect indicator, per-sink minimum level, 6 authentication modes, Redis multi-pod backplane.</Description>
     <PackageTags>logging sinksharp dashboard signalr realtime dotnet9 seq-alternative</PackageTags>
     <Authors>SinkSharp</Authors>
@@ -15,6 +15,8 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
+v1.1.1 — Footer version no longer drifts from the installed Core package
+• Fixed: the footer's "SinkSharp vX.Y.Z" label was a hardcoded string, so it silently went stale every time SinkSharp.Core shipped a new version without a matching Dashboard release. It now reads the Core version actually loaded at runtime (reflection against the referenced Core assembly), so it always matches whatever Core version NuGet resolved for your app — no action needed on upgrade
 v1.1.0 — History store, Load older, resilient live stream
 • Added: IDashboardHistoryStore — pluggable history. The in-memory buffer is the default, so existing setups work as they are. The optional SinkSharp.Sinks.Dashboard.Redis package keeps history in Redis Streams, shared across pods and preserved across restarts
 • Added: "Load older" — pages older events in from the history store, with the active level / search / correlation filters applied on the server

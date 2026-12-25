@@ -1,3 +1,17 @@
+## [SinkSharp.Alerting 1.0.0] — 2026-12-18 — Initial release: threshold-based alert rules
+
+### Added
+- **`AlertRule`** — a predicate (defaults to `Error`/`Critical`), a `Threshold` count, a trailing `Window`, and a `Cooldown`.
+- **`AlertingSink`** — wraps any existing `ISink` as the delivery transport (typically `SinkSharp.Sinks.Slack`'s `SlackWebhookSink` or `SinkSharp.Sinks.MicrosoftTeams`'s `TeamsWebhookSink`). Evaluates every configured rule against every event it receives; once a rule's predicate has matched `Threshold` times within `Window`, fires one alert through the delivery sink and suppresses re-firing for `Cooldown`. Firing also clears the rule's window, so a single subsequent event can't immediately re-trip it once cooldown elapses.
+- This answers a different question than a per-sink minimum level: `WriteTo(slackSink, LogLevel.Error)` notifies on every error; `WriteTo(new AlertingSink(slackSink, rules))` notifies once when errors start spiking — a count-over-time condition a single `EmitAsync` call has no state to evaluate on its own.
+- Each rule keeps its own in-process, lock-protected sliding window — O(1) amortized per event, no external state store, no extra network calls beyond the delivery sink's own.
+- The alert event is delivered via the wrapped sink's own `EmitAsync`, with a fully-formed message in `LogEvent.MessageTemplate` summarizing the rule name, matched count, actual elapsed span, configured threshold/window, and the triggering event's own message. Relies on the existing `RenderedMessage`-empty fallback both `SlackWebhookSink` and `TeamsWebhookSink` already implement for exactly this case (a direct `EmitAsync` call bypassing the pipeline's formatter stage).
+- `AlertingSink.SupportsSafeShutdownRetry` forwards the delivery sink's own value. Delivery failures are not swallowed — they surface through the pipeline's own sink-failure logging (stderr + `LogPipeline.SinkFailureCount`), same as any other sink.
+- New tests in `AlertingSinkTests.cs` covering below/at/above threshold, cooldown suppression, non-matching events, custom predicates, independent multi-rule windows, post-fire window reset, the no-rules constructor guard, and `SupportsSafeShutdownRetry` forwarding.
+- No breaking changes to any other package — this is a new, standalone package depending only on `SinkSharp.Core`.
+
+---
+
 ## [SinkSharp.Core 1.2.2] — 2026-12-10 — Fixed a PII-masking bug that could corrupt GUIDs and trace/span IDs
 
 ### Fixed

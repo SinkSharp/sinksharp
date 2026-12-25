@@ -12,7 +12,7 @@ Add [SinkSharp.Sinks.Dashboard.Redis](https://www.nuget.org/packages/SinkSharp.S
 
 ```bash
 dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.1.0
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.1.1
 ```
 
 ---
@@ -261,6 +261,7 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 | **Auto-catch-up while degraded** — new events still appear without a manual refresh when the backplane or history store is temporarily unreachable | **v1.1.0** |
 | **Token mode covers the live stream, stats and history** | **v1.1.0** |
 | **Health endpoint** — `GET {dashboard}/health`, plus `AddSinkSharpDashboardHealthCheck()` for ASP.NET Core health checks | **v1.1.0** |
+| Footer's Core version always matches the Core package actually installed, even across independent Core releases | **v1.1.1** |
 
 ---
 
@@ -274,6 +275,9 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 ---
 
 ## Release notes
+
+### v1.1.1
+- Fixed: the footer's `SinkSharp vX.Y.Z` label was a hardcoded string in Dashboard's own HTML, so it quietly fell out of date whenever Core shipped a new version on its own. It's now read via reflection off the Core assembly Dashboard actually loads at runtime, so it tracks whatever Core version NuGet resolved for your app — nothing to configure, nothing that changes how you install either package.
 
 ### v1.1.0
 - **Pluggable history store** — `IDashboardHistoryStore`. The in-memory buffer is the default, so existing setups work as they are. `SinkSharp.Sinks.Dashboard.Redis` adds Redis Streams for history shared across pods and preserved across restarts.
