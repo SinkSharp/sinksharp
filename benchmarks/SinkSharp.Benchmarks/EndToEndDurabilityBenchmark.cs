@@ -50,7 +50,7 @@ public class EndToEndDurabilityBenchmark
 
     // ── B: 500µs CPU-bound — proves striped drain parallelism at all producer counts.
     // Worst-case: 32 producers × 1000 events skewed to 1 stripe × 500µs = ~16s drain.
-    // The rescue drain in DrainAsync guarantees zero event loss regardless of GC pauses
+    // The final drain pass in DrainAsync guarantees zero event loss regardless of GC pauses
     // or scheduler preemption. Timeout of 120s is 7× the worst-case drain time.
     [Benchmark(Description = "B: 500µs CPU-bound sink — proves parallel drain")]
     public async Task<E2EResult> B_SpinWait500()

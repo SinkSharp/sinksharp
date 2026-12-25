@@ -30,6 +30,9 @@ name: Publish to NuGet
 #   git tag nats/v1.0.0 && git push origin nats/v1.0.0
 #     → publishes SinkSharp.Sinks.NATS only
 #
+#   git tag alerting/v1.0.0 && git push origin alerting/v1.0.0
+#     → publishes SinkSharp.Alerting only
+#
 # This prevents re-publishing packages that haven't changed
 # (NuGet rejects duplicates, but explicit control is cleaner).
 
@@ -47,6 +50,7 @@ on:
       - 'teams/v*'
       - 'kafka/v*'
       - 'nats/v*'
+      - 'alerting/v*'
 
 jobs:
   # ── Job 1: build + test (gate) ──────────────────────────────────────────────
@@ -122,6 +126,7 @@ jobs:
             teams)     SRC="src/SinkSharp.Sinks.MicrosoftTeams"     ; NAME="SinkSharp.Sinks.MicrosoftTeams"     ;;
             kafka)     SRC="src/SinkSharp.Sinks.Kafka"               ; NAME="SinkSharp.Sinks.Kafka"               ;;
             nats)      SRC="src/SinkSharp.Sinks.NATS"                ; NAME="SinkSharp.Sinks.NATS"                ;;
+            alerting)  SRC="src/SinkSharp.Alerting"                  ; NAME="SinkSharp.Alerting"                  ;;
             *)         echo "Unknown tag prefix: $PREFIX"; exit 1  ;;
           esac
 

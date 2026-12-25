@@ -32,6 +32,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.Sinks.Kafka", "sr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.Sinks.NATS", "src\SinkSharp.Sinks.NATS\SinkSharp.Sinks.NATS.csproj", "{AB4BA13F-D306-45FE-B53F-32BC9AE69F7F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.Alerting", "src\SinkSharp.Alerting\SinkSharp.Alerting.csproj", "{B2C5D14A-6E8F-4A2B-9C3D-7F1E2A4B5C6D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -90,6 +92,10 @@ Global
 		{AB4BA13F-D306-45FE-B53F-32BC9AE69F7F}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{AB4BA13F-D306-45FE-B53F-32BC9AE69F7F}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{AB4BA13F-D306-45FE-B53F-32BC9AE69F7F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2C5D14A-6E8F-4A2B-9C3D-7F1E2A4B5C6D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2C5D14A-6E8F-4A2B-9C3D-7F1E2A4B5C6D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2C5D14A-6E8F-4A2B-9C3D-7F1E2A4B5C6D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2C5D14A-6E8F-4A2B-9C3D-7F1E2A4B5C6D}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -107,5 +113,6 @@ Global
 		{E6EA0D13-9132-4A16-A9F1-29CC1404040B} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
 		{F1A2B3C4-D5E6-4789-A0B1-C2D3E4F5A6B7} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
 		{AB4BA13F-D306-45FE-B53F-32BC9AE69F7F} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
+		{B2C5D14A-6E8F-4A2B-9C3D-7F1E2A4B5C6D} = {AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}
 	EndGlobalSection
 EndGlobal

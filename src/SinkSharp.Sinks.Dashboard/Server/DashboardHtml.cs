@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace SinkSharp.Sinks.Dashboard.Server;
 
 /// <summary>
@@ -8,9 +10,38 @@ namespace SinkSharp.Sinks.Dashboard.Server;
 /// Auth mode is injected at serve time by replacing __AUTH_MODE__ with
 /// 'none', 'token', or 'bearer' — the JS uses this to decide how to
 /// send tokens to the hub and stats endpoints.
+///
+/// The footer's "SinkSharp vX.Y.Z" string is injected the same way, via
+/// __CORE_VERSION__ (see <see cref="CoreVersion"/>) rather than hardcoded
+/// here. Dashboard references Core directly, so the version that's actually
+/// loaded at runtime is read via reflection — that decouples a Core release
+/// from ever requiring a Dashboard release just to update this label.
 /// </summary>
 internal static class DashboardHtml
 {
+    /// <summary>
+    /// The version of SinkSharp.Core actually loaded at runtime, read from
+    /// the referenced Core assembly rather than hardcoded, so this never
+    /// drifts out of date when Core ships a new version on its own.
+    /// </summary>
+    internal static readonly string CoreVersion = GetCoreVersion();
+
+    private static string GetCoreVersion()
+    {
+        var asm = typeof(SinkSharp.Core.SinkSharpLogger).Assembly;
+        var informational = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+
+        // Strip a SourceLink/deterministic-build commit suffix like "+abcdef1" if present.
+        if (!string.IsNullOrEmpty(informational))
+        {
+            var plusIndex = informational.IndexOf('+');
+            return plusIndex >= 0 ? informational[..plusIndex] : informational;
+        }
+
+        return asm.GetName().Version?.ToString() ?? "unknown";
+    }
+
     public static string Content = """
 <!DOCTYPE html>
 <html lang="en">
@@ -525,7 +556,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <span class="ft-item">History: <b id="ft-hist">memory</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v1.0.10 · Dashboard v1.1.0</span>
+  <span class="ft-item right">SinkSharp v__CORE_VERSION__ · Dashboard v1.1.0</span>
 </div>
 
 <script>
@@ -707,7 +738,7 @@ let histStateSeen  = false;      // true once the hub has replayed and reported 
 let histFromFallback = false;    // true while what is on screen came from the HTTP fallback, not the hub
 let histNote       = '';
 
-// v1.1.1 — tracks whether the configured history store and the live broadcast group are
+// v1.1.0 — tracks whether the configured history store and the live broadcast group are
 // actually reachable right now, as opposed to `histStore` (just the configured store's
 // *name*, which /stats reports unconditionally and never changes once Redis goes down).
 // The footer and the status pill read these, not the raw store name, to show the truth.

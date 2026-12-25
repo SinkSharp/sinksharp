@@ -19,7 +19,7 @@ namespace SinkSharp.Benchmarks;
 /// <c>Message</c>-construction cost.
 ///
 /// <para>
-/// This is the benchmark both review passes agreed should come before touching
+/// Run this before touching
 /// <see cref="System.Buffers.ArrayPool{T}"/> in the serialization path (see <c>KafkaLogSink</c>'s
 /// XML doc and the Kafka package README's "Batching and throughput" section) — optimize only if
 /// these numbers justify it, not just to look consistent with <c>SinkSharp.Sinks.OpenTelemetry</c>'s

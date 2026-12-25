@@ -7,7 +7,7 @@ namespace SinkSharp.Tests;
 
 /// <summary>
 /// Tests for LogBuffer — the dashboard's circular event store.
-/// Counter accuracy after eviction was a real bug found in production.
+/// Counter accuracy after eviction was a real bug this suite caught before release.
 /// </summary>
 public sealed class LogBufferTests
 {
