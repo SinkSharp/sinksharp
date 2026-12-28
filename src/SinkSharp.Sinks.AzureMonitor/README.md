@@ -112,7 +112,23 @@ DCR — this package's JSON shape never has to match your table directly.
 | `IngestionClient` | `null` | Bring your own `LogsIngestionClient` |
 | `BatchSize` | 250 | Events accumulated locally before one `UploadAsync` call |
 | `FlushInterval` | 5s | Error/Critical events always flush immediately |
+| `UploadTimeout` | 30s | Bounds a single `UploadAsync` call so a hung/slow DCE can't block every later `EmitAsync` indefinitely |
 | `OnUploadError` | `null` | Called on a partial per-record upload failure; doesn't affect retries |
+| `MaxFieldLength` | 32,000 chars | Truncates `Message`/`Exception`/string `Properties` values over this length (just under Log Analytics' own ~32,768-char column cap); `null` disables truncation |
+
+### Verifying connectivity at startup
+
+```csharp
+var sink = new AzureMonitorSink(options);
+var ok = await sink.TestConnectionAsync();
+```
+
+Uploads one real, clearly-tagged test record (`Category = "SinkSharp.ConnectivityTest"`) through
+the full configured chain — credential, DCE reachability, DCR ID, and stream name — so a
+misconfiguration surfaces immediately rather than on the first dropped production log. There's no
+separate "ping" endpoint on the Logs Ingestion API the way some sinks can check connectivity
+without touching the destination, so this does write one row to your table; it's tagged so you can
+filter or delete it.
 
 ## Dependencies
 
@@ -129,6 +145,9 @@ DCR — this package's JSON shape never has to match your table directly.
 - Local batching (`BatchSize`/`FlushInterval`), with Error/Critical events always flushing immediately
 - Bring your own `LogsIngestionClient` via `IngestionClient`, or let the sink build one from `Endpoint`/`Credential`
 - `OnUploadError` for observing a partial per-record upload failure without affecting retry behavior
+- `UploadTimeout` bounds a single upload call so a hung/slow Data Collection Endpoint can't block every later `EmitAsync` call
+- `TestConnectionAsync()` verifies the whole configured chain (credential, DCE, DCR ID, stream name) up front instead of discovering a bad config on the first dropped log
+- `MaxFieldLength` truncates oversized `Message`/`Exception`/`Properties` values instead of letting them hit Log Analytics' own column-size cap
 
 ## Links
 

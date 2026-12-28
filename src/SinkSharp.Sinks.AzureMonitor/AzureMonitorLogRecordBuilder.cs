@@ -34,7 +34,7 @@ namespace SinkSharp.Sinks.AzureMonitor;
 /// </summary>
 internal static class AzureMonitorLogRecordBuilder
 {
-    public static AzureMonitorLogRecord Build(LogEvent e)
+    public static AzureMonitorLogRecord Build(LogEvent e, int? maxFieldLength = 32_000)
     {
         // Same RenderedMessage-empty fallback every other SinkSharp sink uses — covers events
         // built directly (e.g. SinkSharp.Alerting's synthetic events) rather than through the
@@ -44,19 +44,49 @@ internal static class AzureMonitorLogRecordBuilder
         return new AzureMonitorLogRecord(
             TimeGenerated: e.Timestamp.UtcDateTime,
             Level:         ToLevelString(e.Level),
-            Message:       message,
+            Message:       Truncate(message, maxFieldLength) ?? message,
             Category:      e.Category,
             CorrelationId: e.CorrelationId,
             TraceId:       e.TraceId,
             SpanId:        e.SpanId,
-            Exception:     e.Exception?.ToString(),
-            // Full property bag, as-is — including CorrelationId/trace.id/span.id, which also
-            // appear above as dedicated columns. Same duplication SinkSharp.Sinks.OpenTelemetry's
-            // record builder accepts for the same reason: a dedicated column is there for anyone
-            // querying/filtering on it directly, while Properties keeps the complete event
-            // intact for anyone who'd rather query the raw bag instead.
-            Properties: e.Properties.Count == 0 ? null : e.Properties
+            Exception:     Truncate(e.Exception?.ToString(), maxFieldLength),
+            // Full property bag — including CorrelationId/trace.id/span.id, which also appear
+            // above as dedicated columns. Same duplication SinkSharp.Sinks.OpenTelemetry's record
+            // builder accepts for the same reason: a dedicated column is there for anyone
+            // querying/filtering on it directly, while Properties keeps the complete event intact
+            // for anyone who'd rather query the raw bag instead.
+            //
+            // Always copied into a NEW dictionary here, never passed through by reference: e is a
+            // PooledLogEvent, and LogPipeline returns it to the pool (Properties.Clear(), then
+            // reused for the next log call) as soon as every sink's EmitAsync returns — which for
+            // this sink is as soon as the record lands in its local buffer, well before the batch
+            // is actually uploaded. Holding e.Properties by reference here meant a buffered
+            // record's Properties could silently turn into a *different*, later event's data (or
+            // an empty dictionary) by the time it was finally serialized and uploaded.
+            Properties: BuildProperties(e.Properties, maxFieldLength)
         );
+    }
+
+    private static Dictionary<string, object?>? BuildProperties(
+        Dictionary<string, object?> properties, int? maxFieldLength)
+    {
+        if (properties.Count == 0) return null;
+
+        var copy = new Dictionary<string, object?>(properties.Count);
+        foreach (var (k, v) in properties)
+            copy[k] = v is string s ? (Truncate(s, maxFieldLength) ?? s) : v;
+        return copy;
+    }
+
+    // Truncates to maxLength characters with a visible marker, rather than silently cutting the
+    // field or letting an oversized value reach Log Analytics' own per-column limit. Null
+    // maxLength (or a value already within budget) returns the original string unchanged.
+    private static string? Truncate(string? value, int? maxLength)
+    {
+        if (value is null || maxLength is not { } max || value.Length <= max) return value;
+        const string suffix = "…(truncated)";
+        var keep = Math.Max(0, max - suffix.Length);
+        return string.Concat(value.AsSpan(0, keep), suffix);
     }
 
     private static string ToLevelString(LogLevel level) => level switch

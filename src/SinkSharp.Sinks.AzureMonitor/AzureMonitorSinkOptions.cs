@@ -75,6 +75,18 @@ public sealed class AzureMonitorSinkOptions
     public TimeSpan FlushInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Upper bound on a single <c>UploadAsync</c> call. Default 30 seconds. Bounds the sink's own
+    /// lock-held flush, so a hung or very slow Data Collection Endpoint can't block every
+    /// subsequent <see cref="AzureMonitorSink.EmitAsync"/> call indefinitely — the same role
+    /// <c>SinkSharp.Sinks.OpenTelemetry</c>'s <c>ExportTimeout</c> and
+    /// <c>SinkSharp.Sinks.Slack</c>'s <c>Timeout</c> play for their own HTTP calls. Independent of
+    /// whatever retry policy the underlying <see cref="LogsIngestionClient"/>'s own HTTP pipeline
+    /// already applies — set a custom retry policy via a bring-your-own <see cref="IngestionClient"/>
+    /// if you need one; this is purely the ceiling on how long one flush is allowed to take.
+    /// </summary>
+    public TimeSpan UploadTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Optional callback invoked when <see cref="LogsIngestionClient"/> reports that part of a
     /// batch failed to upload (e.g. a value that doesn't match the destination column's type)
     /// while the rest of the batch succeeded. Wired to <c>LogsUploadOptions.UploadFailed</c>
@@ -87,4 +99,16 @@ public sealed class AzureMonitorSinkOptions
     /// <see cref="Azure.Monitor.Ingestion.LogsUploadFailedEventArgs.Exception"/>).
     /// </summary>
     public Action<Azure.Monitor.Ingestion.LogsUploadFailedEventArgs>? OnUploadError { get; init; }
+
+    /// <summary>
+    /// Maximum length, in characters, for the uploaded <c>Message</c> and <c>Exception</c>
+    /// fields, and for any string value inside <c>Properties</c>, before this sink truncates it
+    /// rather than uploading it as-is (the original event in memory is never modified — only the
+    /// uploaded copy is truncated). Default 32,000 — just under the ~32,768-character cap Log
+    /// Analytics enforces on a custom table's <c>string</c> columns, so an oversized field gets a
+    /// visible "…(truncated)" marker from this sink instead of a silent server-side cut or,
+    /// depending on the destination table/transform, a rejected row. Set to <c>null</c> to disable
+    /// truncation and upload every field as-is.
+    /// </summary>
+    public int? MaxFieldLength { get; init; } = 32_000;
 }

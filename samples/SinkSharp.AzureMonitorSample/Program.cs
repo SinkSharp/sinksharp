@@ -36,25 +36,38 @@ if (endpointStr is null || ruleId is null)
 static string Mask(string? id) =>
     id is null ? "(not set)" : id.Length > 12 ? $"{id[..12]}... ({id.Length} chars)" : id;
 
+var azureSink = new AzureMonitorSink(new AzureMonitorSinkOptions
+{
+    Endpoint             = new Uri(endpointStr),
+    DataCollectionRuleId = ruleId,
+    StreamName           = streamName,
+    // DefaultAzureCredential — picks up your `az login` session locally, managed
+    // identity once deployed to Azure. Override only if you need a specific credential
+    // (ClientSecretCredential, ManagedIdentityCredential with a user-assigned identity's
+    // client ID, etc.) — see the package README's "Bring your own LogsIngestionClient"
+    // section for that.
+    Credential     = new DefaultAzureCredential(),
+    BatchSize      = 10,                        // small on purpose, so this sample flushes promptly
+    FlushInterval  = TimeSpan.FromSeconds(3),
+    UploadTimeout  = TimeSpan.FromSeconds(15),
+    OnUploadError  = args =>
+        Console.WriteLine($"  [partial upload failure] {args.FailedLogs.Count()} record(s) rejected: {args.Exception.Message}"),
+});
+
+// Verifies the whole chain — credential, DCE reachability, DCR ID, stream name — before relying
+// on it below. Writes one real, clearly-tagged row (Category = "SinkSharp.ConnectivityTest") to
+// your table; see the package README's "Verifying connectivity at startup" section.
+Console.WriteLine();
+Console.WriteLine("Testing Azure Monitor connectivity (writes one tagged test row to your table)...");
+var connectionOk = await azureSink.TestConnectionAsync();
+Console.WriteLine(connectionOk
+    ? "  Connected — DCE, DCR, stream, and credential all check out."
+    : "  FAILED — check AZURE_DCE_ENDPOINT/AZURE_DCR_IMMUTABLE_ID/AZURE_STREAM_NAME, and that your identity has the 'Monitoring Metrics Publisher' role on the DCR.");
+
 var builder = SinkSharpBuilder.Create()
     .MinimumLevel(LogLevel.Information)
     .WriteTo(new ColoredConsoleSink())
-    .WriteTo(new AzureMonitorSink(new AzureMonitorSinkOptions
-    {
-        Endpoint             = new Uri(endpointStr),
-        DataCollectionRuleId = ruleId,
-        StreamName           = streamName,
-        // DefaultAzureCredential — picks up your `az login` session locally, managed
-        // identity once deployed to Azure. Override only if you need a specific credential
-        // (ClientSecretCredential, ManagedIdentityCredential with a user-assigned identity's
-        // client ID, etc.) — see the package README's "Bring your own LogsIngestionClient"
-        // section for that.
-        Credential     = new DefaultAzureCredential(),
-        BatchSize      = 10,                        // small on purpose, so this sample flushes promptly
-        FlushInterval  = TimeSpan.FromSeconds(3),
-        OnUploadError  = args =>
-            Console.WriteLine($"  [partial upload failure] {args.FailedLogs.Count()} record(s) rejected: {args.Exception.Message}"),
-    }));
+    .WriteTo(azureSink);
 
 var logger = builder.BuildLogger("AzureMonitorSample");
 

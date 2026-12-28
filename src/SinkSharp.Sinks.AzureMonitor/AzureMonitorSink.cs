@@ -83,7 +83,7 @@ public sealed class AzureMonitorSink : ISink, IAsyncDisposable
     /// </remarks>
     public async ValueTask EmitAsync(LogEvent logEvent, CancellationToken ct = default)
     {
-        var record = AzureMonitorLogRecordBuilder.Build(logEvent);
+        var record = AzureMonitorLogRecordBuilder.Build(logEvent, _options.MaxFieldLength);
 
         await _lock.WaitAsync(ct);
         try
@@ -129,7 +129,67 @@ public sealed class AzureMonitorSink : ISink, IAsyncDisposable
         // SinkFailureCount isolation — not swallowed here, same as every other SinkSharp network
         // sink. OnUploadError above is strictly for a *partial* per-record failure inside an
         // otherwise-successful upload, which the client does not throw for.
-        await _client.UploadAsync(_ruleId, _streamName, batch, uploadOptions, ct);
+        //
+        // UploadTimeout bounds the call itself: without it, a hung or very slow DCE leaves this
+        // await stuck forever while holding _lock, which would block every subsequent EmitAsync
+        // call too (they all wait on the same semaphore). A timeout here surfaces as an
+        // OperationCanceledException, which — same as any other exception from this call — still
+        // propagates up through LogPipeline's own per-sink failure isolation rather than being
+        // swallowed.
+        using var uploadCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        uploadCts.CancelAfter(_options.UploadTimeout);
+        await _client.UploadAsync(_ruleId, _streamName, batch, uploadOptions, uploadCts.Token);
+    }
+
+    /// <summary>
+    /// Verifies the whole configured ingestion chain — credential, DCE reachability, the
+    /// <see cref="AzureMonitorSinkOptions.DataCollectionRuleId"/>, and
+    /// <see cref="AzureMonitorSinkOptions.StreamName"/> — by uploading one real, clearly-tagged
+    /// test record, so a misconfiguration (wrong DCE endpoint, a missing/incorrect
+    /// <c>Monitoring Metrics Publisher</c> role assignment, a wrong immutable ID, a typo'd stream
+    /// name) surfaces immediately — e.g. at app startup — instead of only showing up later when
+    /// the first real production log silently fails to arrive.
+    /// <para>
+    /// Unlike <c>SinkSharp.Sinks.Kafka</c>'s <c>TestConnectionAsync</c>, the Logs Ingestion API has
+    /// no separate "ping"/metadata endpoint that can confirm the DCR and stream are wired up
+    /// without actually ingesting something — so this writes one row into your destination table.
+    /// It's tagged so it's easy to spot and filter or delete: <c>Category</c> is
+    /// <c>"SinkSharp.ConnectivityTest"</c> and <c>Message</c> says what it is.
+    /// </para>
+    /// </summary>
+    /// <param name="timeout">How long to wait for the test upload to complete. Default 10 seconds.</param>
+    /// <param name="ct">Cancels the check before <paramref name="timeout"/> elapses.</param>
+    /// <returns><c>true</c> if the test record was accepted; <c>false</c> on any failure (unreachable endpoint, auth rejected, unknown DCR/stream, etc).</returns>
+    public async Task<bool> TestConnectionAsync(TimeSpan? timeout = null, CancellationToken ct = default)
+    {
+        var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(10);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(effectiveTimeout);
+
+        var testRecord = new AzureMonitorLogRecord(
+            TimeGenerated: DateTime.UtcNow,
+            Level:         "Information",
+            Message:       "SinkSharp.Sinks.AzureMonitor connectivity test — safe to ignore, filter, or delete.",
+            Category:      "SinkSharp.ConnectivityTest",
+            CorrelationId: null,
+            TraceId:       null,
+            SpanId:        null,
+            Exception:     null,
+            Properties:    null);
+
+        try
+        {
+            await _client.UploadAsync(_ruleId, _streamName, new[] { testRecord }, null, cts.Token);
+            return true;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Covers RequestFailedException (unreachable DCE, unknown DCR/stream, 4xx/5xx from
+            // the ingestion endpoint) and AuthenticationFailedException (bad/expired credential) —
+            // deliberately broad, same "false on any failure" contract Kafka's TestConnectionAsync
+            // documents, rather than guessing at every exception type the Azure SDK might throw.
+            return false;
+        }
     }
 
     private async Task RunFlushLoopAsync(CancellationToken ct)

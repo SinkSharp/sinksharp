@@ -39,13 +39,19 @@ public sealed class AzureMonitorSinkTests
         return mock;
     }
 
-    private static AzureMonitorSinkOptions OptionsWith(LogsIngestionClient client, int batchSize = 10) => new()
+    private static AzureMonitorSinkOptions OptionsWith(
+        LogsIngestionClient client,
+        int                 batchSize      = 10,
+        TimeSpan?           uploadTimeout  = null,
+        int?                maxFieldLength = null) => new()
     {
         IngestionClient      = client,
         DataCollectionRuleId = "dcr-test0000000000000000000000000",
         StreamName            = "Custom-SinkSharpLogs_CL",
         BatchSize             = batchSize,
         FlushInterval         = TimeSpan.FromMinutes(10), // effectively disabled for these tests
+        UploadTimeout         = uploadTimeout  ?? TimeSpan.FromSeconds(30),
+        MaxFieldLength        = maxFieldLength ?? 32_000,
     };
 
     [Fact]
@@ -154,5 +160,131 @@ public sealed class AzureMonitorSinkTests
 
         var act = () => new AzureMonitorSink(options);
         act.Should().Throw<ArgumentException>().WithParameterName("options");
+    }
+
+    [Fact]
+    public async Task EmitAsync_PropertiesMutatedAfterEmit_BufferedRecordUnaffected()
+    {
+        // Regression test for a dictionary-aliasing bug: AzureMonitorLogRecordBuilder used to
+        // store e.Properties by reference. LogEvent is pool-backed (PooledLogEvent), and
+        // LogPipeline returns it to the pool — Properties.Clear(), then reused for the NEXT log
+        // call — as soon as every sink's EmitAsync returns, which for this sink happens as soon
+        // as the record lands in its local buffer, well before the batch is actually uploaded.
+        // So a record could silently end up carrying a later, unrelated event's properties by
+        // upload time. This test simulates exactly that reuse and asserts the uploaded record
+        // still has the ORIGINAL properties.
+        var mock = MakeMockClient();
+        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object, batchSize: 100));
+
+        var logEvent = InfoEvent();
+        logEvent.Properties["OrderId"] = "original-order-42";
+
+        await sink.EmitAsync(logEvent, TestContext.Current.CancellationToken);
+
+        // Simulate what LogPipeline does to a PooledLogEvent immediately after EmitAsync
+        // returns: clear it and repopulate for the "next" log call.
+        logEvent.Properties.Clear();
+        logEvent.Properties["OrderId"] = "unrelated-later-order";
+
+        await sink.FlushAsync(TestContext.Current.CancellationToken);
+
+        mock.Verify(c => c.UploadAsync(
+            It.IsAny<string>(), It.IsAny<string>(),
+            It.Is<IEnumerable<AzureMonitorLogRecord>>(b =>
+                (string?)b.Single().Properties!["OrderId"] == "original-order-42"),
+            It.IsAny<LogsUploadOptions>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task EmitAsync_OversizedFields_TruncatedToMaxFieldLength()
+    {
+        var mock = MakeMockClient();
+        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object, batchSize: 1, maxFieldLength: 10));
+
+        var logEvent = InfoEvent(message: new string('x', 50));
+        logEvent.Properties["Payload"] = new string('y', 50);
+
+        await sink.EmitAsync(logEvent, TestContext.Current.CancellationToken);
+
+        mock.Verify(c => c.UploadAsync(
+            It.IsAny<string>(), It.IsAny<string>(),
+            It.Is<IEnumerable<AzureMonitorLogRecord>>(b =>
+                b.Single().Message.Length <= 10 &&
+                b.Single().Message.EndsWith("(truncated)") &&
+                ((string)b.Single().Properties!["Payload"]!).Length <= 10),
+            It.IsAny<LogsUploadOptions>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task EmitAsync_MaxFieldLengthNull_DisablesTruncation()
+    {
+        var mock = MakeMockClient();
+        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object, batchSize: 1, maxFieldLength: null));
+
+        var longMessage = new string('x', 50_000);
+        await sink.EmitAsync(InfoEvent(message: longMessage), TestContext.Current.CancellationToken);
+
+        mock.Verify(c => c.UploadAsync(
+            It.IsAny<string>(), It.IsAny<string>(),
+            It.Is<IEnumerable<AzureMonitorLogRecord>>(b => b.Single().Message.Length == 50_000),
+            It.IsAny<LogsUploadOptions>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task EmitAsync_UploadExceedsUploadTimeout_PropagatesCancellation()
+    {
+        var mock = new Mock<LogsIngestionClient>();
+        mock.Setup(c => c.UploadAsync(
+                It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<AzureMonitorLogRecord>>(), It.IsAny<LogsUploadOptions>(), It.IsAny<CancellationToken>()))
+            .Returns<string, string, IEnumerable<AzureMonitorLogRecord>, LogsUploadOptions, CancellationToken>(
+                async (_, _, _, _, ct) =>
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    return Mock.Of<Response>();
+                });
+
+        await using var sink = new AzureMonitorSink(
+            OptionsWith(mock.Object, batchSize: 1, uploadTimeout: TimeSpan.FromMilliseconds(50)));
+
+        // The mock upload takes 5s but UploadTimeout is 50ms — the flush must time out and
+        // propagate, not hang until the mock's own delay finishes.
+        var act = async () => await sink.EmitAsync(ErrorEvent(), TestContext.Current.CancellationToken);
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task TestConnectionAsync_UploadSucceeds_ReturnsTrue()
+    {
+        var mock = MakeMockClient();
+        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object));
+
+        var result = await sink.TestConnectionAsync(ct: TestContext.Current.CancellationToken);
+
+        result.Should().BeTrue();
+        mock.Verify(c => c.UploadAsync(
+            "dcr-test0000000000000000000000000", "Custom-SinkSharpLogs_CL",
+            It.Is<IEnumerable<AzureMonitorLogRecord>>(b => b.Single().Category == "SinkSharp.ConnectivityTest"),
+            null, It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task TestConnectionAsync_UploadFails_ReturnsFalse()
+    {
+        var mock = new Mock<LogsIngestionClient>();
+        mock.Setup(c => c.UploadAsync(
+                It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<IEnumerable<AzureMonitorLogRecord>>(), It.IsAny<LogsUploadOptions>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new RequestFailedException(503, "DCE unreachable"));
+
+        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object));
+
+        var result = await sink.TestConnectionAsync(ct: TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
     }
 }
