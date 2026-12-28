@@ -81,11 +81,24 @@ internal static class AzureMonitorLogRecordBuilder
     // Truncates to maxLength characters with a visible marker, rather than silently cutting the
     // field or letting an oversized value reach Log Analytics' own per-column limit. Null
     // maxLength (or a value already within budget) returns the original string unchanged.
+    //
+    // Guarantees the result is never longer than maxLength, even when maxLength is smaller than
+    // the marker itself — a naive "keep = max - suffix.Length" goes negative there (clamped to 0
+    // by Math.Max), which used to mean the result was just the UNTRUNCATED suffix, silently
+    // longer than the configured max. Caught by a test using a deliberately tiny MaxFieldLength
+    // (10) to keep the test fast — at the real default (32,000) this edge case never comes up,
+    // but the guarantee should hold regardless of what's configured.
     private static string? Truncate(string? value, int? maxLength)
     {
-        if (value is null || maxLength is not { } max || value.Length <= max) return value;
+        if (value is null || maxLength is not { } max) return value;
+        if (max < 0) max = 0;
+        if (value.Length <= max) return value;
+
         const string suffix = "…(truncated)";
-        var keep = Math.Max(0, max - suffix.Length);
+        if (max <= suffix.Length)
+            return suffix.Length == max ? suffix : suffix[..max];
+
+        var keep = max - suffix.Length;
         return string.Concat(value.AsSpan(0, keep), suffix);
     }
 

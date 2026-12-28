@@ -199,8 +199,13 @@ public sealed class AzureMonitorSinkTests
     [Fact]
     public async Task EmitAsync_OversizedFields_TruncatedToMaxFieldLength()
     {
+        // 30 is deliberately small (vs. the real 32,000 default) to keep the test fast, but still
+        // comfortably bigger than the "…(truncated)" marker itself (12 chars) — see the note on
+        // AzureMonitorLogRecordBuilder.Truncate about why a maxLength SMALLER than the marker is
+        // its own edge case, covered separately below.
+        const int maxFieldLength = 30;
         var mock = MakeMockClient();
-        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object, batchSize: 1, maxFieldLength: 10));
+        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object, batchSize: 1, maxFieldLength: maxFieldLength));
 
         var logEvent = InfoEvent(message: new string('x', 50));
         logEvent.Properties["Payload"] = new string('y', 50);
@@ -210,9 +215,29 @@ public sealed class AzureMonitorSinkTests
         mock.Verify(c => c.UploadAsync(
             It.IsAny<string>(), It.IsAny<string>(),
             It.Is<IEnumerable<AzureMonitorLogRecord>>(b =>
-                b.Single().Message.Length <= 10 &&
+                b.Single().Message.Length <= maxFieldLength &&
                 b.Single().Message.EndsWith("(truncated)") &&
-                ((string)b.Single().Properties!["Payload"]!).Length <= 10),
+                ((string)b.Single().Properties!["Payload"]!).Length <= maxFieldLength),
+            It.IsAny<LogsUploadOptions>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task EmitAsync_TinyMaxFieldLength_NeverExceedsBudgetEvenWhenSmallerThanMarker()
+    {
+        // Regression test for the edge case the test above deliberately avoids: a MaxFieldLength
+        // smaller than the "…(truncated)" marker (12 chars) itself. Truncate() used to clamp its
+        // "characters to keep" to 0 and return the full, untruncated marker — silently LONGER
+        // than the configured budget. The one guarantee that must hold regardless of the
+        // configured value: the result is never longer than MaxFieldLength.
+        var mock = MakeMockClient();
+        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object, batchSize: 1, maxFieldLength: 5));
+
+        await sink.EmitAsync(InfoEvent(message: new string('x', 50)), TestContext.Current.CancellationToken);
+
+        mock.Verify(c => c.UploadAsync(
+            It.IsAny<string>(), It.IsAny<string>(),
+            It.Is<IEnumerable<AzureMonitorLogRecord>>(b => b.Single().Message.Length <= 5),
             It.IsAny<LogsUploadOptions>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -220,8 +245,19 @@ public sealed class AzureMonitorSinkTests
     [Fact]
     public async Task EmitAsync_MaxFieldLengthNull_DisablesTruncation()
     {
+        // Built directly rather than via OptionsWith: that helper's "?? 32_000" default would
+        // coalesce an explicit null right back to the default, silently defeating this test.
         var mock = MakeMockClient();
-        await using var sink = new AzureMonitorSink(OptionsWith(mock.Object, batchSize: 1, maxFieldLength: null));
+        var options = new AzureMonitorSinkOptions
+        {
+            IngestionClient      = mock.Object,
+            DataCollectionRuleId = "dcr-test0000000000000000000000000",
+            StreamName           = "Custom-SinkSharpLogs_CL",
+            BatchSize            = 1,
+            FlushInterval        = TimeSpan.FromMinutes(10),
+            MaxFieldLength       = null,
+        };
+        await using var sink = new AzureMonitorSink(options);
 
         var longMessage = new string('x', 50_000);
         await sink.EmitAsync(InfoEvent(message: longMessage), TestContext.Current.CancellationToken);
