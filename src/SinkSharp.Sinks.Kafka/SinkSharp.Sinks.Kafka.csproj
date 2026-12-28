@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.Kafka</PackageId>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,6 +20,11 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
+v1.0.2 — Native AOT fix
+• Fixed: KafkaLogSink serialized each event via JsonSerializer.SerializeToUtf8Bytes on a Dictionary<string, object?> built from the event's properties. System.Text.Json's reflection-based serializer needs metadata for each boxed property value's runtime type, which isn't available under full trimming / Native AOT for a type only ever boxed in at runtime — this threw System.NotSupportedException the first time EmitAsync ran in an AOT-published app
+• Rewrote JSON serialization to use Utf8JsonWriter directly (no JsonSerializer call), with each numeric type going through the writer's own native overload rather than any widening conversion, so output and precision are unchanged — only the serialization mechanism is different, and it's now AOT-safe by construction
+• Output format, wire shape, and ShrinkToFit truncation/drop behavior are all unchanged
+
 v1.0.1 — Third-party notices and documentation fixes
 • Added third-party license notices for Confluent.Kafka (Apache-2.0) and its native librdkafka dependency (2-clause BSD) — both in the package README's new "Third-party notices" section and in a new NOTICE.txt packed into the nupkg
 • Fixed the Dependencies table's SinkSharp.Core version requirement: ≥ 1.2.0 → ≥ 1.2.1
