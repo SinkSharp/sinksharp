@@ -12,7 +12,11 @@ using SinkSharp.Sinks.AzureMonitor;
 
 var endpointStr = Environment.GetEnvironmentVariable("AZURE_DCE_ENDPOINT");
 var ruleId       = Environment.GetEnvironmentVariable("AZURE_DCR_IMMUTABLE_ID");
-var streamName   = Environment.GetEnvironmentVariable("AZURE_STREAM_NAME") ?? "Custom-SinkSharpLogs_CL";
+var streamNameEnv = Environment.GetEnvironmentVariable("AZURE_STREAM_NAME");
+// IsNullOrEmpty, not ?? — a launchSettings.json template that leaves this key present but
+// blank (common when scaffolded) sets it to "", not null, and "" would otherwise sail past
+// the ?? fallback straight into the SDK, which rejects an empty stream name.
+var streamName = string.IsNullOrEmpty(streamNameEnv) ? "Custom-SinkSharpLogs_CL" : streamNameEnv;
 
 // Print what this process actually sees — the #1 cause of "nothing arrived" is a mismatch
 // between where you set the variable and where you ran this from (a PowerShell $env:
