@@ -48,9 +48,16 @@ inherit a shell's `$env:`/`export` assignments.
 
 ## What it does
 
-Logs an Information, a Warning, an Error (with an attached exception), and a Critical event,
-then waits for the batched upload to actually complete before exiting. Query your table in Log
-Analytics afterward to confirm:
+First calls `TestConnectionAsync()`, which uploads one real test row (`Category =
+"SinkSharp.ConnectivityTest"`) to verify your DCE/DCR/stream/credential are all wired up
+correctly — prints "Connected" or "FAILED" accordingly before anything else runs. If this fails,
+fix that before worrying about the rest (it's almost always the DCE endpoint, the DCR's immutable
+ID, or a missing **Monitoring Metrics Publisher** role assignment).
+
+Then logs an Information, a Warning, an Error (with an attached exception), and a Critical event,
+and waits for the batched upload to actually complete before exiting. Query your table in Log
+Analytics afterward to confirm — you should see 5 rows total (the connectivity test plus the 4
+logged events):
 
 ```kusto
 SinkSharpLogs_CL
@@ -59,4 +66,10 @@ SinkSharpLogs_CL
 ```
 
 Allow a minute or two — Log Analytics ingestion isn't instant, even once the upload call itself
-has succeeded.
+has succeeded. The connectivity-test row is tagged so you can filter it out or delete it:
+
+```kusto
+SinkSharpLogs_CL
+| where TimeGenerated > ago(5m) and Category != "SinkSharp.ConnectivityTest"
+| order by TimeGenerated desc
+```
