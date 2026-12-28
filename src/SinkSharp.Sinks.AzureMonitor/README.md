@@ -1,12 +1,11 @@
 # SinkSharp.Sinks.AzureMonitor
 
-Pushes log events directly to a Log Analytics workspace via a Data Collection Rule (DCR), using
-the Azure Monitor Logs Ingestion API. No Log Analytics agent, no Event Hub or storage account in
-between, and no dependency on the older (now legacy) HTTP Data Collector API.
-
 [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.AzureMonitor.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.AzureMonitor)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE)
 
----
+Azure Monitor sink for [SinkSharp](https://www.nuget.org/packages/SinkSharp.Core) — high-performance structured logging for .NET 9 and .NET 10.
+
+Pushes log events directly to a Log Analytics workspace via a Data Collection Rule (DCR), using the Azure Monitor Logs Ingestion API. No Log Analytics agent, no Event Hub or storage account in between, and no dependency on the older (now legacy) HTTP Data Collector API.
 
 ## One-time Azure setup
 
@@ -41,16 +40,12 @@ The [Azure Monitor Logs Ingestion API documentation](https://learn.microsoft.com
 walks through all four resources end to end, including the `az monitor data-collection rule
 create` CLI form if you'd rather script it than use the portal.
 
----
-
-## Installation
+## Install
 
 ```bash
 dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.AzureMonitor --version 1.0.0
+dotnet add package SinkSharp.Sinks.AzureMonitor
 ```
-
----
 
 ## Usage
 
@@ -90,8 +85,6 @@ options.WriteTo(new AzureMonitorSink(new AzureMonitorSinkOptions
 }), LogLevel.Information);
 ```
 
----
-
 ## Field mapping
 
 | SinkSharp `LogEvent` field | JSON field uploaded |
@@ -108,8 +101,6 @@ options.WriteTo(new AzureMonitorSink(new AzureMonitorSinkOptions
 If your table or DCR transform uses different column names or types, add a KQL transform on the
 DCR — this package's JSON shape never has to match your table directly.
 
----
-
 ## Configuration reference
 
 | Option | Default | Notes |
@@ -123,21 +114,29 @@ DCR — this package's JSON shape never has to match your table directly.
 | `FlushInterval` | 5s | Error/Critical events always flush immediately |
 | `OnUploadError` | `null` | Called on a partial per-record upload failure; doesn't affect retries |
 
----
-
-## Dependency
+## Dependencies
 
 | Package | Version |
 |---|---|
 | SinkSharp.Core | ≥ 1.2.2 |
-| Azure.Monitor.Ingestion | 1.1.2 |
-| Azure.Identity | 1.13.1 |
-
----
+| Azure.Monitor.Ingestion | ≥ 1.1.2 |
+| Azure.Identity | ≥ 1.13.1 |
 
 ## Release notes
 
 ### v1.0.0
-- Initial release — see the package description for the full feature list.
+- Initial release — `AzureMonitorSink` pushes log events to a Log Analytics workspace via a Data Collection Rule, using the Azure Monitor Logs Ingestion API
+- Local batching (`BatchSize`/`FlushInterval`), with Error/Critical events always flushing immediately
+- Bring your own `LogsIngestionClient` via `IngestionClient`, or let the sink build one from `Endpoint`/`Credential`
+- `OnUploadError` for observing a partial per-record upload failure without affecting retry behavior
 
-See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+## Links
+
+| | |
+|---|---|
+| 🌐 Website | [https://www.sinksharp.com](https://www.sinksharp.com) |
+| 📦 NuGet | [nuget.org/profiles/sinksharp](https://www.nuget.org/profiles/sinksharp) |
+| 🧪 Samples | [SinkSharp-Logging-Samples](https://github.com/SinkSharp/SinkSharp-Logging-Samples) |
+| 📧 Support | [support@sinksharp.com](mailto:support@sinksharp.com) |
+| 📄 Licence | [Apache 2.0](https://github.com/SinkSharp/.github/blob/main/profile/LICENSE) |
+| 📋 Changelog | [CHANGELOG.md](https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md) |
