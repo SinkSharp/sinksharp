@@ -7,11 +7,11 @@ Rolling daily JSONL file sink for [SinkSharp](https://www.nuget.org/packages/Sin
 
 ## Install
 
-> **v1.0.2** — documentation update; compatible with SinkSharp.Core 1.0.9. No breaking changes from 1.0.1.
+> **v1.0.3** — works in Native AOT–published apps, with no change to the output format.
 
 ```bash
 dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.File --version 1.0.2
+dotnet add package SinkSharp.Sinks.File --version 1.0.3
 ```
 
 ## Usage
@@ -69,6 +69,10 @@ Fields used:
 | System.Text.Json | via framework (≥ 9.0) |
 
 ## Release notes
+
+### v1.0.3
+- Works in Native AOT–published apps — the JSON writer no longer needs reflection
+- Output format is unchanged
 
 ### v1.0.2
 - Documentation update; compatible with SinkSharp.Core 1.0.9. No functional changes from 1.0.1.

@@ -16,6 +16,7 @@ Publishes every log event as JSON to a Kafka topic, via the official `Confluent.
 - **Typed security for every real-world setup** — mTLS, SASL_SSL, and SASL_PLAINTEXT are first-class configuration options, not something you assemble from a generic settings dictionary
 - **Two escape hatches, not one** — `AdditionalConfig` for any advanced setting not yet exposed as a typed option, and a fully bring-your-own, externally-owned producer for complete control when you need it
 - **Graceful handling of oversized payloads** — an oversized property is dropped individually with the rest of the message intact, instead of failing the whole log event
+- **Works in Native AOT–published apps** — JSON serialization doesn't rely on reflection, so it runs unchanged under full trimming
 
 ## Install
 
@@ -310,6 +311,10 @@ new KafkaLogSinkOptions
 `Confluent.Kafka` in turn depends on `librdkafka` (via `librdkafka.redist`), the native C library it wraps, licensed under a [2-clause BSD license](https://github.com/confluentinc/librdkafka/blob/master/LICENSES.txt) (Copyright 2012, Magnus Edenhill). `librdkafka` itself bundles a small number of independently-licensed components (LZ4, MurmurHash2, snappy-c, tinycthread, and a few others) under their own permissive licenses (BSD, MIT, zlib) — see librdkafka's own `LICENSES.txt` linked above for the full list.
 
 ## Release notes
+
+### v1.0.2
+- Works in Native AOT–published apps
+- Output format, partition-key selection, and oversized-payload handling are unchanged
 
 ### v1.0.1
 - Added third-party license notices for `Confluent.Kafka` (Apache-2.0) and the native `librdkafka` dependency it wraps (2-clause BSD) — see the "Third-party notices" section above and the package's `NOTICE.txt`

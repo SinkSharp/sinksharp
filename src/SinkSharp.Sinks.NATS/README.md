@@ -16,6 +16,7 @@ Publishes every log event as JSON to a NATS subject, via the official `NATS.Net`
 - **Typed security for every real-world setup** — token, username/password, NKey, and JWT-credentials-file authentication, plus TLS (including mutual TLS), are first-class configuration options, not something you assemble from a generic settings object
 - **Two escape hatches, not one** — `AdditionalConfig` for any advanced client setting not yet exposed as a typed option, and a fully bring-your-own, externally-owned connection for complete control when you need it
 - **Graceful handling of oversized payloads** — an oversized property is dropped individually with the rest of the message intact, instead of failing the whole log event
+- **Works in Native AOT–published apps** — JSON serialization doesn't rely on reflection, so it runs unchanged under full trimming
 
 ## Install
 
@@ -174,6 +175,10 @@ new NatsLogSinkOptions
 | NATS.Net | ≥ 3.3.2 |
 
 ## Release notes
+
+### v1.0.1
+- Works in Native AOT–published apps
+- Output format and oversized-payload handling are unchanged
 
 ### v1.0.0
 - `NatsLogSink` — publishes log events as JSON (same CLEF-like shape as `SinkSharp.Sinks.File`/`SinkSharp.Sinks.Kafka`) to a NATS subject via `NATS.Net`
