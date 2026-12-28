@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -40,7 +41,6 @@ namespace SinkSharp.Sinks.NATS;
 /// </summary>
 public sealed class NatsLogSink : ISink, IAsyncDisposable
 {
-    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = false };
 
     private readonly NatsLogSinkOptions _options;
     private readonly NatsConnection _connection;
@@ -254,7 +254,7 @@ public sealed class NatsLogSink : ISink, IAsyncDisposable
         foreach (var (k, v) in e.Properties)
             obj[k] = v;
 
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(obj, JsonOptions);
+        var bytes = SerializeDictToJson(obj);
         return maxPayloadBytes is { } max && bytes.Length > max
             ? ShrinkToFit(obj, bytes, max)
             : bytes;
@@ -268,21 +268,21 @@ public sealed class NatsLogSink : ISink, IAsyncDisposable
         if (originalX is { Length: > 500 })
         {
             obj["@x"] = Truncate(originalX, 500);
-            bytes = JsonSerializer.SerializeToUtf8Bytes(obj, JsonOptions);
+            bytes = SerializeDictToJson(obj);
             if (bytes.Length <= max) return bytes;
         }
 
         if (originalM is { Length: > 200 })
         {
             obj["@m"] = Truncate(originalM, 200);
-            bytes = JsonSerializer.SerializeToUtf8Bytes(obj, JsonOptions);
+            bytes = SerializeDictToJson(obj);
             if (bytes.Length <= max) return bytes;
         }
 
         var reservedKeys = new HashSet<string> { "@t", "@l", "@mt", "@m", "@i", "@cat", "@x", "@xt", "trace.id", "span.id" };
         var droppableBySize = obj.Keys
             .Where(k => !reservedKeys.Contains(k))
-            .Select(k => (Key: k, Size: JsonSerializer.SerializeToUtf8Bytes(obj[k], JsonOptions).Length))
+            .Select(k => (Key: k, Size: MeasureJsonBytes(obj[k])))
             .OrderByDescending(p => p.Size)
             .ToList();
 
@@ -291,14 +291,14 @@ public sealed class NatsLogSink : ISink, IAsyncDisposable
         {
             obj.Remove(key);
             dropped.Add(key);
-            bytes = JsonSerializer.SerializeToUtf8Bytes(obj, JsonOptions);
+            bytes = SerializeDictToJson(obj);
             if (bytes.Length <= max) break;
         }
 
         if (dropped.Count > 0)
         {
             obj["@droppedProperties"] = dropped;
-            bytes = JsonSerializer.SerializeToUtf8Bytes(obj, JsonOptions);
+            bytes = SerializeDictToJson(obj);
             if (bytes.Length <= max) return bytes;
         }
 
@@ -323,11 +323,82 @@ public sealed class NatsLogSink : ISink, IAsyncDisposable
                     obj["@m"] = mLen == 0 ? string.Empty : Truncate(originalM!, mLen);
                 }
 
-                bytes = JsonSerializer.SerializeToUtf8Bytes(obj, JsonOptions);
+                bytes = SerializeDictToJson(obj);
             }
         }
 
         return bytes;
+    }
+
+    // AOT note: see RollingFileSink/KafkaLogSink for the full root cause — this used to build the
+    // Dictionary above and hand it straight to JsonSerializer.SerializeToUtf8Bytes(obj, options),
+    // which needs reflection metadata for each boxed property value's runtime type and throws
+    // System.NotSupportedException under Native AOT. Fixed the same way: write JSON directly with
+    // Utf8JsonWriter, reflection-free by construction, with each numeric type using the writer's
+    // own native overload (no widening through Convert.ToInt64/ToDouble, which would lose precision
+    // on a high-precision decimal).
+    private static byte[] SerializeDictToJson(Dictionary<string, object?> obj)
+    {
+        var buffer = new ArrayBufferWriter<byte>(256);
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false }))
+        {
+            writer.WriteStartObject();
+            foreach (var (k, v) in obj)
+            {
+                writer.WritePropertyName(k);
+                WriteJsonValue(writer, v);
+            }
+            writer.WriteEndObject();
+        }
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    // Measures the JSON byte length of a single arbitrary-typed value, without wrapping it in an
+    // object or array — a lone JSON value is valid top-level JSON on its own (RFC 8259), which is
+    // exactly what the old JsonSerializer.SerializeToUtf8Bytes(obj[k], options) call measured too.
+    private static int MeasureJsonBytes(object? value)
+    {
+        var buffer = new ArrayBufferWriter<byte>(64);
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = false }))
+        {
+            WriteJsonValue(writer, value);
+        }
+        return buffer.WrittenCount;
+    }
+
+    private static void WriteJsonValue(Utf8JsonWriter writer, object? value)
+    {
+        switch (value)
+        {
+            case null:            writer.WriteNullValue(); break;
+            case string s:        writer.WriteStringValue(s); break;
+            case bool b:          writer.WriteBooleanValue(b); break;
+            case byte v8:         writer.WriteNumberValue(v8); break;
+            case sbyte v8:        writer.WriteNumberValue(v8); break;
+            case short v16:       writer.WriteNumberValue(v16); break;
+            case ushort v16:      writer.WriteNumberValue(v16); break;
+            case int v32:         writer.WriteNumberValue(v32); break;
+            case uint v32:        writer.WriteNumberValue(v32); break;
+            case long v64:        writer.WriteNumberValue(v64); break;
+            case ulong v64:       writer.WriteNumberValue(v64); break;
+            case float vf:        writer.WriteNumberValue(vf); break;
+            case double vd:       writer.WriteNumberValue(vd); break;
+            case decimal vm:      writer.WriteNumberValue(vm); break;
+            case DateTime dt:     writer.WriteStringValue(dt.ToString("O")); break;
+            case DateTimeOffset dto: writer.WriteStringValue(dto.ToString("O")); break;
+            case TimeSpan ts:     writer.WriteStringValue(ts.ToString()); break;
+            case Guid g:          writer.WriteStringValue(g.ToString()); break;
+            case Enum en:         writer.WriteStringValue(en.ToString()); break;
+            case System.Collections.IEnumerable items:
+                writer.WriteStartArray();
+                foreach (var item in items)
+                    WriteJsonValue(writer, item);
+                writer.WriteEndArray();
+                break;
+            default:
+                writer.WriteStringValue(value.ToString());
+                break;
+        }
     }
 
     private static string Truncate(string s, int maxChars) =>
