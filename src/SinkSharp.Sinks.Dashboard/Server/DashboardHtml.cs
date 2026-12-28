@@ -11,11 +11,12 @@ namespace SinkSharp.Sinks.Dashboard.Server;
 /// 'none', 'token', or 'bearer' — the JS uses this to decide how to
 /// send tokens to the hub and stats endpoints.
 ///
-/// The footer's "SinkSharp vX.Y.Z" string is injected the same way, via
-/// __CORE_VERSION__ (see <see cref="CoreVersion"/>) rather than hardcoded
-/// here. Dashboard references Core directly, so the version that's actually
-/// loaded at runtime is read via reflection — that decouples a Core release
-/// from ever requiring a Dashboard release just to update this label.
+/// The footer's "SinkSharp vX.Y.Z · Dashboard vX.Y.Z" string is injected the
+/// same way, via __CORE_VERSION__ and __DASHBOARD_VERSION__ (see
+/// <see cref="CoreVersion"/> and <see cref="DashboardVersion"/>) rather than
+/// hardcoded here. Both are read via reflection from the assembly actually
+/// loaded at runtime, so neither ever drifts out of date when a package ships
+/// a new version.
 /// </summary>
 internal static class DashboardHtml
 {
@@ -24,11 +25,17 @@ internal static class DashboardHtml
     /// the referenced Core assembly rather than hardcoded, so this never
     /// drifts out of date when Core ships a new version on its own.
     /// </summary>
-    internal static readonly string CoreVersion = GetCoreVersion();
+    internal static readonly string CoreVersion = GetVersion(typeof(SinkSharp.Core.SinkSharpLogger).Assembly);
 
-    private static string GetCoreVersion()
+    /// <summary>
+    /// The version of SinkSharp.Sinks.Dashboard itself, read from this same
+    /// assembly rather than hardcoded, so the footer never drifts out of date
+    /// when the Dashboard package ships a new version.
+    /// </summary>
+    internal static readonly string DashboardVersion = GetVersion(typeof(DashboardHtml).Assembly);
+
+    private static string GetVersion(Assembly asm)
     {
-        var asm = typeof(SinkSharp.Core.SinkSharpLogger).Assembly;
         var informational = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
             ?.InformationalVersion;
 
@@ -228,13 +235,13 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .sa svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 
 /* ── LOG LIST HEADER ── */
-#log-header{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px;gap:0;padding:3px 12px;background:var(--bg3);border-bottom:1px solid var(--border);flex-shrink:0}
+#log-header{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px 22px;gap:0;padding:3px 12px;background:var(--bg3);border-bottom:1px solid var(--border);flex-shrink:0}
 .lh{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:600}
 .lh.right{text-align:right}
 
 /* ── LOG LIST ── */
 #log-list{flex:1;overflow-y:auto;font-family:var(--mono)}
-.log-row{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px;gap:0 8px;padding:3px 12px;border-bottom:1px solid rgba(37,45,63,.2);cursor:pointer;align-items:center;min-height:24px;transition:background .08s}
+.log-row{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px 22px;gap:0 8px;padding:3px 12px;border-bottom:1px solid rgba(37,45,63,.2);cursor:pointer;align-items:center;min-height:24px;transition:background .08s}
 .log-row:hover{background:var(--bg3)}
 .log-row.selected{background:rgba(99,102,241,.07);border-left:2px solid var(--accent)}
 .log-row.selected .log-time{padding-left:0}
@@ -587,6 +594,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
       <span class="lh">Lvl</span>
       <span class="lh">Message</span>
       <span class="lh right">Service</span>
+      <span class="lh"></span>
     </div>
 
     <!-- PINNED / BOOKMARKED EVENTS -->
@@ -645,7 +653,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <span class="ft-item">History: <b id="ft-hist">memory</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v__CORE_VERSION__ · Dashboard v1.1.0</span>
+  <span class="ft-item right">SinkSharp v__CORE_VERSION__ · Dashboard v__DASHBOARD_VERSION__</span>
 </div>
 
 <script>
@@ -1233,7 +1241,7 @@ function rowHtml(e, animate) {
       <span class="log-time">${esc(time)}</span>
       <span class="log-lvl ${lvlClass}">${esc(e.levelShort||'INF')}</span>
       <span class="log-msg ${msgClass}">${esc(e.message || e.renderedMessage || e.messageTemplate || '')}</span>
-      <span class="log-svc" title="${esc(e.category||'')}"}>${esc(svc)}</span>
+      <span class="log-svc" title="${esc(e.category||'')}">${esc(svc)}</span>
       <button class="bookmark-btn" onclick="event.stopPropagation();togglePin('${e.id}')" title="${isPinned?'Unpin':'Pin'}">${isPinned?'★':'☆'}</button>
     </div>`;
 }
