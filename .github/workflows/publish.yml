@@ -33,6 +33,9 @@ name: Publish to NuGet
 #   git tag alerting/v1.0.0 && git push origin alerting/v1.0.0
 #     → publishes SinkSharp.Alerting only
 #
+#   git tag azuremonitor/v1.0.0 && git push origin azuremonitor/v1.0.0
+#     → publishes SinkSharp.Sinks.AzureMonitor only
+#
 # This prevents re-publishing packages that haven't changed
 # (NuGet rejects duplicates, but explicit control is cleaner).
 
@@ -51,6 +54,7 @@ on:
       - 'kafka/v*'
       - 'nats/v*'
       - 'alerting/v*'
+      - 'azuremonitor/v*'
 
 jobs:
   # ── Job 1: build + test (gate) ──────────────────────────────────────────────
@@ -127,6 +131,7 @@ jobs:
             kafka)     SRC="src/SinkSharp.Sinks.Kafka"               ; NAME="SinkSharp.Sinks.Kafka"               ;;
             nats)      SRC="src/SinkSharp.Sinks.NATS"                ; NAME="SinkSharp.Sinks.NATS"                ;;
             alerting)  SRC="src/SinkSharp.Alerting"                  ; NAME="SinkSharp.Alerting"                  ;;
+            azuremonitor) SRC="src/SinkSharp.Sinks.AzureMonitor"     ; NAME="SinkSharp.Sinks.AzureMonitor"     ;;
             *)         echo "Unknown tag prefix: $PREFIX"; exit 1  ;;
           esac
 
