@@ -15,9 +15,8 @@
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
 <PackageReleaseNotes>
-v1.0.3 — Native AOT fix
-• RollingFileSink no longer throws NotSupportedException on its first write in a Native AOT–published app
-• Fix: Serialize() now writes JSON directly with Utf8JsonWriter instead of JsonSerializer.Serialize(object), which needed reflection metadata for boxed property values that Native AOT trims away
+v1.0.3 — Native AOT support
+• Works in Native AOT-published apps
 • Output format (CLEF-style @-prefixed fields, one JSON object per line) is unchanged
 v1.0.2 — Documentation update
 • README updated with v1.0.8 Core compatibility note and updated install commands

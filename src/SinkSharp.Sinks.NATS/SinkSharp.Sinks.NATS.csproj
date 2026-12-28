@@ -20,8 +20,8 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
-v1.0.1 — Native AOT fix
-• Fixed: NatsLogSink had the same JsonSerializer-on-a-boxed-Dictionary pattern as SinkSharp.Sinks.Kafka 1.0.1 and below, which throws System.NotSupportedException under Native AOT. Fixed the same way: Utf8JsonWriter directly, no reflection, each numeric type through its own native overload (no precision-losing widening)
+v1.0.1 — Native AOT support
+• Works in Native AOT-published apps, with every numeric type going through its own native overload for full precision on high-precision decimal properties
 • Output format and ShrinkToFit truncation/drop behavior are unchanged
 
 v1.0.0 — Initial release
