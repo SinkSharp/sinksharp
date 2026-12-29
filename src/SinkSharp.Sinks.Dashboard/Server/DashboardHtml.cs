@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace SinkSharp.Sinks.Dashboard.Server;
 
 /// <summary>
@@ -8,9 +10,45 @@ namespace SinkSharp.Sinks.Dashboard.Server;
 /// Auth mode is injected at serve time by replacing __AUTH_MODE__ with
 /// 'none', 'token', or 'bearer' — the JS uses this to decide how to
 /// send tokens to the hub and stats endpoints.
+///
+/// The footer's "SinkSharp vX.Y.Z · Dashboard vX.Y.Z" string is injected the
+/// same way, via __CORE_VERSION__ and __DASHBOARD_VERSION__ (see
+/// <see cref="CoreVersion"/> and <see cref="DashboardVersion"/>) rather than
+/// hardcoded here. Both are read via reflection from the assembly actually
+/// loaded at runtime, so neither ever drifts out of date when a package ships
+/// a new version.
 /// </summary>
 internal static class DashboardHtml
 {
+    /// <summary>
+    /// The version of SinkSharp.Core actually loaded at runtime, read from
+    /// the referenced Core assembly rather than hardcoded, so this never
+    /// drifts out of date when Core ships a new version on its own.
+    /// </summary>
+    internal static readonly string CoreVersion = GetVersion(typeof(SinkSharp.Core.SinkSharpLogger).Assembly);
+
+    /// <summary>
+    /// The version of SinkSharp.Sinks.Dashboard itself, read from this same
+    /// assembly rather than hardcoded, so the footer never drifts out of date
+    /// when the Dashboard package ships a new version.
+    /// </summary>
+    internal static readonly string DashboardVersion = GetVersion(typeof(DashboardHtml).Assembly);
+
+    private static string GetVersion(Assembly asm)
+    {
+        var informational = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion;
+
+        // Strip a SourceLink/deterministic-build commit suffix like "+abcdef1" if present.
+        if (!string.IsNullOrEmpty(informational))
+        {
+            var plusIndex = informational.IndexOf('+');
+            return plusIndex >= 0 ? informational[..plusIndex] : informational;
+        }
+
+        return asm.GetName().Version?.ToString() ?? "unknown";
+    }
+
     public static string Content = """
 <!DOCTYPE html>
 <html lang="en">
@@ -197,13 +235,13 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .sa svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 
 /* ── LOG LIST HEADER ── */
-#log-header{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px;gap:0;padding:3px 12px;background:var(--bg3);border-bottom:1px solid var(--border);flex-shrink:0}
+#log-header{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px 22px;gap:0;padding:3px 12px;background:var(--bg3);border-bottom:1px solid var(--border);flex-shrink:0}
 .lh{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:600}
 .lh.right{text-align:right}
 
 /* ── LOG LIST ── */
 #log-list{flex:1;overflow-y:auto;font-family:var(--mono)}
-.log-row{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px;gap:0 8px;padding:3px 12px;border-bottom:1px solid rgba(37,45,63,.2);cursor:pointer;align-items:center;min-height:24px;transition:background .08s}
+.log-row{display:grid;grid-template-columns:64px 34px minmax(0,1fr) 128px 22px;gap:0 8px;padding:3px 12px;border-bottom:1px solid rgba(37,45,63,.2);cursor:pointer;align-items:center;min-height:24px;transition:background .08s}
 .log-row:hover{background:var(--bg3)}
 .log-row.selected{background:rgba(99,102,241,.07);border-left:2px solid var(--accent)}
 .log-row.selected .log-time{padding-left:0}
@@ -276,6 +314,38 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 .ft-item b{color:var(--text2);font-weight:500}
 .ft-item.right{margin-left:auto}
 
+/* ── ANALYTICS PANEL (v1.2) ── */
+#analytics-panel{display:none;gap:14px;padding:10px 14px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0}
+#analytics-panel.open{display:flex}
+.an-card{flex:1;min-width:0;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:8px 10px}
+.an-hd{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;font-weight:600;margin-bottom:6px}
+.an-body{display:flex;align-items:center;gap:12px}
+.an-legend{display:flex;flex-direction:column;gap:3px;font-size:11px;flex:1}
+.an-leg-item{display:flex;align-items:center;gap:5px;cursor:pointer;padding:1px 4px;border-radius:3px;transition:background .1s}
+.an-leg-item:hover{background:var(--bg4)}
+.an-leg-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.an-leg-ct{margin-left:auto;font-family:var(--mono);color:var(--text2)}
+.svc-breakdown{flex-direction:column;align-items:stretch;gap:5px;width:100%}
+.svc-bar-row{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:11px;padding:1px 2px;border-radius:3px}
+.svc-bar-row:hover{background:var(--bg4)}
+.svc-bar-name{width:92px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)}
+.svc-bar-track{flex:1;height:7px;background:var(--bg);border-radius:4px;overflow:hidden}
+.svc-bar-fill{height:100%;background:var(--accent2);border-radius:4px}
+.svc-bar-fill.has-err{background:var(--err)}
+.svc-bar-ct{width:34px;text-align:right;flex-shrink:0;font-family:var(--mono);color:var(--muted)}
+
+/* ── SAVED VIEWS / RANGE / ALERTS POPUPS (v1.2) — share prop-filter-panel's look ── */
+#views-panel,#alerts-panel{display:none;position:absolute;top:calc(100% + 4px);right:0;z-index:200;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:10px;min-width:240px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+#range-panel{display:none;position:absolute;top:calc(100% + 4px);right:0;z-index:200;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:10px;min-width:220px;box-shadow:0 4px 16px rgba(0,0,0,.2)}
+#views-panel.open,#range-panel.open,#alerts-panel.open{display:block}
+#views-panel h5,#range-panel h5,#alerts-panel h5{font-size:11px;font-weight:600;color:var(--text2);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em}
+.view-row{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:11px;background:var(--bg4);border:1px solid var(--border2);border-radius:4px;padding:3px 7px;color:var(--accent2);cursor:pointer;margin-bottom:4px}
+.view-row:hover{border-color:var(--accent)}
+.view-row button{background:none;border:none;cursor:pointer;color:var(--text3);font-size:12px;padding:0;line-height:1}
+.alert-note{margin-top:8px;font-size:10px;color:var(--muted);line-height:1.5}
+.alert-note code{font-family:var(--mono);color:var(--text2)}
+#alerts-badge{display:none;color:var(--err);margin-right:2px}
+
 /* scrollbar */
 ::-webkit-scrollbar{width:4px;height:4px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -339,8 +409,41 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
         <div id="active-prop-filters"></div>
       </div>
     </div>
-    <button class="tb-btn" id="btn-pinned-only" onclick="togglePinnedOnly()" title="Show only pinned events" disabled style="opacity:.4;cursor:default">📌 Only</button>
+    <button class="tb-btn" id="btn-pinned-only" onclick="togglePinnedOnly()" title="Show only pinned events" disabled style="opacity:.4;cursor:default">★ Only</button>
     <button class="tb-btn" id="btn-pinned-view" onclick="togglePinnedView()" title="Toggle pinned view" disabled style="opacity:.4;cursor:default">⊞ Pinned</button>
+    <button class="tb-btn" id="btn-analytics" onclick="toggleAnalytics()" title="Toggle analytics panel">📊 Insights</button>
+    <div id="views-wrap" style="position:relative;display:inline-block">
+      <button class="tb-btn" id="btn-views" onclick="toggleViewsPanel()" title="Saved views">👁 Views</button>
+      <div id="views-panel">
+        <h5>Saved views</h5>
+        <div id="views-list"></div>
+        <button class="pf-add" style="width:100%;margin-top:6px" onclick="saveCurrentView()">+ Save current filters</button>
+      </div>
+    </div>
+    <div id="alerts-wrap" style="position:relative;display:inline-block">
+      <button class="tb-btn" id="btn-alerts" onclick="toggleAlertsPanel()" title="Alert rules">🔔<span id="alerts-badge">●</span> Alerts</button>
+      <div id="alerts-panel">
+        <h5>Browser alert rule</h5>
+        <div class="pf-row">
+          <span style="font-size:11px;color:var(--text2);flex:0 0 72px">Notify on</span>
+          <select id="al-level" class="pf-sel" style="flex:1">
+            <option value="ERR">Errors (+ Critical)</option>
+            <option value="WRN">Warnings (+ Errors, Critical)</option>
+          </select>
+        </div>
+        <div class="pf-row">
+          <span style="font-size:11px;color:var(--text2);flex:0 0 72px">Threshold</span>
+          <input id="al-count" type="number" min="1" value="5" class="pf-inp" style="max-width:56px"/>
+          <span style="font-size:11px;color:var(--text2)">in</span>
+          <input id="al-window" type="number" min="1" value="5" class="pf-inp" style="max-width:48px"/>
+          <span style="font-size:11px;color:var(--text2)">min</span>
+        </div>
+        <button class="pf-add" style="width:100%" onclick="saveAlertRule()">Enable</button>
+        <button class="pf-add" style="width:100%;margin-top:4px;background:transparent;color:var(--text2);border:1px solid var(--border2)" onclick="disableAlertRule()">Disable</button>
+        <div id="alert-status" style="margin-top:8px;font-size:11px;color:var(--text2)"></div>
+        <div class="alert-note">Fires a browser notification while this tab is open. For Slack/Teams delivery, wire <code>SinkSharp.Alerting</code>'s <code>AlertRule</code> + <code>AlertingSink</code> in code — this panel doesn't require that package and won't do anything if it isn't installed.</div>
+      </div>
+    </div>
     <button class="tb-btn" id="btn-theme" onclick="toggleTheme()" title="Toggle dark/light mode" style="padding:3px 8px;font-size:13px">🌙</button>
   </div>
 </div>
@@ -382,6 +485,21 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <div class="st">
     <span class="st-lbl">Buffer</span>
     <span class="st-val c-acc" id="st-buf">0 / 500</span>
+  </div>
+</div>
+
+<!-- ANALYTICS PANEL (v1.2) -->
+<div id="analytics-panel">
+  <div class="an-card">
+    <div class="an-hd">Events by level</div>
+    <div class="an-body">
+      <svg id="donut-svg" viewBox="0 0 120 120" width="92" height="92"></svg>
+      <div id="donut-legend" class="an-legend"></div>
+    </div>
+  </div>
+  <div class="an-card">
+    <div class="an-hd">Events by service</div>
+    <div id="svc-breakdown" class="an-body svc-breakdown"></div>
   </div>
 </div>
 
@@ -448,6 +566,15 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
         <button class="tf" onclick="setTimeFilter(this,5)">5m</button>
         <button class="tf" onclick="setTimeFilter(this,30)">30m</button>
         <button class="tf" onclick="setTimeFilter(this,60)">1h</button>
+        <div id="range-wrap" style="position:relative;display:inline-block">
+          <button class="tf" id="btn-range" onclick="toggleRangePanel()" title="Custom time range">Range…</button>
+          <div id="range-panel">
+            <h5>Custom time range</h5>
+            <div class="pf-row"><span style="font-size:11px;color:var(--text2);width:32px">From</span><input type="datetime-local" id="range-from" class="pf-inp"/></div>
+            <div class="pf-row"><span style="font-size:11px;color:var(--text2);width:32px">To</span><input type="datetime-local" id="range-to" class="pf-inp"/></div>
+            <button class="pf-add" style="width:100%" onclick="applyCustomRange()">Apply</button>
+          </div>
+        </div>
       </div>
       <div class="sb-acts">
         <button class="sa" id="btn-pause2" onclick="togglePause()" title="Pause/resume stream">
@@ -467,12 +594,13 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
       <span class="lh">Lvl</span>
       <span class="lh">Message</span>
       <span class="lh right">Service</span>
+      <span class="lh"></span>
     </div>
 
     <!-- PINNED / BOOKMARKED EVENTS -->
     <div id="pinned-section">
       <div id="pinned-header" onclick="togglePinnedSection()">
-        🔖 Pinned <span id="pinned-count">0</span>
+        ★ Pinned <span id="pinned-count">0</span>
         <span id="pinned-chevron" style="margin-left:auto;font-size:10px">▼</span>
       </div>
       <div id="pinned-list"></div>
@@ -480,7 +608,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
 
     <!-- PINNED VIEW — full-screen pinned-only panel -->
     <div id="pinned-view">
-      <div class="pv-empty" id="pv-empty">No pinned events yet. Click 🔖 on any log row to pin it.</div>
+      <div class="pv-empty" id="pv-empty">No pinned events yet. Click ☆ on any log row to pin it.</div>
     </div>
 
     <!-- LOG LIST -->
@@ -525,7 +653,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:12
   <span class="ft-item">History: <b id="ft-hist">memory</b></span>
   <span class="ft-item" id="ft-corr" style="display:none">Corr: <b id="ft-corr-val"></b></span>
   <span class="ft-item" id="ft-svc" style="display:none">Service: <b id="ft-svc-val"></b></span>
-  <span class="ft-item right">SinkSharp v1.0.10 · Dashboard v1.1.0</span>
+  <span class="ft-item right">SinkSharp v__CORE_VERSION__ · Dashboard v__DASHBOARD_VERSION__</span>
 </div>
 
 <script>
@@ -707,7 +835,7 @@ let histStateSeen  = false;      // true once the hub has replayed and reported 
 let histFromFallback = false;    // true while what is on screen came from the HTTP fallback, not the hub
 let histNote       = '';
 
-// v1.1.1 — tracks whether the configured history store and the live broadcast group are
+// v1.1.0 — tracks whether the configured history store and the live broadcast group are
 // actually reachable right now, as opposed to `histStore` (just the configured store's
 // *name*, which /stats reports unconditionally and never changes once Redis goes down).
 // The footer and the status pill read these, not the raw store name, to show the truth.
@@ -773,6 +901,7 @@ conn.on('log', e => {
     }
     const where = addEvent(e);
     if (!where) return;         // already shown (replayed again after a reconnect)
+    evaluateAlertRule(e);
     if (where === 'mid') { scheduleRender(); return; }
     if (matchesFilter(e)) {
         prependRow(e, true);
@@ -1017,10 +1146,11 @@ function updateCounts() {
     document.getElementById('st-err').textContent = errCt;
     document.getElementById('st-wrn').textContent = wrnCt;
     document.getElementById('st-inf').textContent = allEvents.filter(e => e.levelShort === 'INF').length;
+    renderAnalytics();
 }
 
 function matchesFilter(e) {
-    // "📌 Only" mode — show only pinned events
+    // "★ Only" mode — show only pinned events
     if (pinnedOnlyMode && !pinnedIds.has(e.id)) return false;
     if (activeLevel) {
         if (activeLevel === 'ERR' && e.levelShort !== 'ERR' && e.levelShort !== 'CRT') return false;
@@ -1028,7 +1158,11 @@ function matchesFilter(e) {
     }
     if (activeSvc) { const svc = (e.category||'').split('.').pop(); if (svc !== activeSvc) return false; }
     if (corrFilter && e.correlationId !== corrFilter) return false;
-    if (timeFilterMins > 0) {
+    if (customFrom || customTo) {
+        const ts = new Date(e.timestamp).getTime();
+        if (customFrom && ts < customFrom) return false;
+        if (customTo   && ts > customTo)   return false;
+    } else if (timeFilterMins > 0) {
         const cutoff = Date.now() - timeFilterMins * 60 * 1000;
         const ts = new Date(e.timestamp).getTime();
         if (ts < cutoff) return false;
@@ -1107,8 +1241,8 @@ function rowHtml(e, animate) {
       <span class="log-time">${esc(time)}</span>
       <span class="log-lvl ${lvlClass}">${esc(e.levelShort||'INF')}</span>
       <span class="log-msg ${msgClass}">${esc(e.message || e.renderedMessage || e.messageTemplate || '')}</span>
-      <span class="log-svc" title="${esc(e.category||'')}"}>${esc(svc)}</span>
-      <button class="bookmark-btn" onclick="event.stopPropagation();togglePin('${e.id}')" title="${isPinned?'Unpin':'Pin'}">${isPinned?'📌':'🔖'}</button>
+      <span class="log-svc" title="${esc(e.category||'')}">${esc(svc)}</span>
+      <button class="bookmark-btn" onclick="event.stopPropagation();togglePin('${e.id}')" title="${isPinned?'Unpin':'Pin'}">${isPinned?'★':'☆'}</button>
     </div>`;
 }
 // ══════════════════════════════════════════════════════════════════════
@@ -1139,6 +1273,7 @@ function selectRow(id) {
       <span class="d-badge ${e.levelShort||'INF'}">${esc(e.levelShort||'INF')}</span>
       <div class="d-actions">
         <button class="d-act" onclick="copyEvent()">Copy JSON</button>
+        <button class="d-act" onclick="showSurrounding('${esc(e.id)}')">Show context</button>
       </div>
     </div>
     <div class="d-msg">${esc(e.message || e.renderedMessage || e.messageTemplate || '')}</div>
@@ -1324,6 +1459,8 @@ function clearAll() {
     document.getElementById('log-list').innerHTML = EMPTY_HTML;
     selectedId = null;
     corrFilter = ''; searchTerm = ''; activeLevel = ''; activeSvc = '';
+    customFrom = 0; customTo = 0;
+    document.getElementById('btn-range')?.classList.remove('on');
     document.getElementById('search-input').value = '';
     document.getElementById('srch-tags').innerHTML = '';
     document.querySelectorAll('.sb-lf').forEach((el,i) => el.classList.toggle('active', i===0));
@@ -1490,7 +1627,7 @@ function togglePinnedSection() {
     renderPinnedSection();
 }
 
-// ── "📌 Only" — filter main log list to show only pinned events ────────────
+// ── "★ Only" — filter main log list to show only pinned events ────────────
 function togglePinnedOnly() {
     if (pinnedViewOpen) closePinnedView();
     pinnedOnlyMode = !pinnedOnlyMode;
@@ -1529,9 +1666,9 @@ function renderPinnedView() {
 
     if (!pinnedIds.size) {
         pv.innerHTML = `<div class="pv-empty" style="display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 24px">
-            <div style="font-size:32px">🔖</div>
+            <div style="font-size:32px;color:#f59e0b">★</div>
             <div style="font-size:14px;color:var(--text2)">No pinned events</div>
-            <div style="font-size:12px;color:var(--text3)">Click 🔖 on any log row to pin it here.</div>
+            <div style="font-size:12px;color:var(--text3)">Click ☆ on any log row to pin it here.</div>
             <button onclick="closePinnedView()" style="margin-top:8px;padding:7px 20px;font-size:13px;font-weight:600;border-radius:6px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);cursor:pointer">
                 ← Back to logs
             </button>
@@ -1560,7 +1697,7 @@ function renderPinnedView() {
 
     // Header bar with count + close button
     const header = `<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--border);font-size:11px;font-weight:600;color:var(--text2);background:var(--bg2);position:sticky;top:0;z-index:2">
-        🔖 Pinned events — <span style="color:var(--accent)">${pinnedIds.size}</span>
+        ★ Pinned events — <span style="color:var(--accent)">${pinnedIds.size}</span>
         <button onclick="clearPinnedView()" style="margin-left:auto;font-size:10px;padding:2px 8px;border-radius:4px;border:1px solid var(--border2);background:transparent;color:var(--err);cursor:pointer" title="Unpin all">Unpin all</button>
         <button onclick="closePinnedView()" style="font-size:11px;padding:3px 10px;border-radius:4px;border:1px solid var(--border2);background:var(--bg3);color:var(--text);cursor:pointer;font-weight:500" title="Back to log list">← Back to logs</button>
     </div>`;
@@ -1587,6 +1724,7 @@ function togglePause() {
     if (!paused) {
         pendingFlush.forEach(e => {
             const where = addEvent(e);
+            if (where) evaluateAlertRule(e);
             if (where === 'mid') scheduleRender();
             else if (where && matchesFilter(e)) prependRow(e, false);
         });
@@ -1773,15 +1911,346 @@ function fmtUptime(s) {
 // TIME FILTER + THEME
 // ══════════════════════════════════════════════════════════════════════
 let timeFilterMins = 0;
+let customFrom = 0, customTo = 0;   // v1.2 explicit From/To range (0 = unset)
+
+// v1.2 — client-side browser alert rule (independent of the SinkSharp.Alerting package;
+// see the Alerts panel's own note). Persisted so the rule survives a page reload.
+let alertRule          = null;
+let alertHits          = [];   // timestamps of matches within the rule's current window
+let alertCooldownUntil = 0;
+try { alertRule = JSON.parse(localStorage.getItem('sinksharp_alert_rule') || 'null'); } catch { alertRule = null; }
+
 
 function setTimeFilter(el, mins) {
     timeFilterMins = mins;
+    customFrom = 0; customTo = 0;
     document.querySelectorAll('.tf').forEach(t => t.classList.remove('on'));
     if (el) el.classList.add('on');
     renderAll();
     updateFooter();
     pushFilterState();
 }
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.2 — CUSTOM TIME RANGE (From/To)
+// ══════════════════════════════════════════════════════════════════════
+function toggleRangePanel() {
+    const panel = document.getElementById('range-panel');
+    const open = panel.classList.toggle('open');
+    if (open) {
+        setTimeout(() => document.addEventListener('click', closeRangePanelOutside, {once:true}), 0);
+    }
+}
+
+function closeRangePanelOutside(e) {
+    const wrap = document.getElementById('range-wrap');
+    if (wrap && !wrap.contains(e.target)) document.getElementById('range-panel').classList.remove('open');
+}
+
+function applyCustomRange() {
+    const f = document.getElementById('range-from').value;
+    const t = document.getElementById('range-to').value;
+    customFrom = f ? new Date(f).getTime() : 0;
+    customTo   = t ? new Date(t).getTime() : 0;
+    document.querySelectorAll('.tf').forEach(b => b.classList.remove('on'));
+    const rangeBtn = document.getElementById('btn-range');
+    if (customFrom || customTo) { timeFilterMins = 0; rangeBtn.classList.add('on'); }
+    else rangeBtn.classList.remove('on');
+    renderAll();
+    updateFooter();
+    pushFilterState();
+    document.getElementById('range-panel').classList.remove('open');
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.2 — ANALYTICS PANEL (events-by-level donut + events-by-service breakdown)
+// ══════════════════════════════════════════════════════════════════════
+function toggleAnalytics() {
+    const panel = document.getElementById('analytics-panel');
+    const btn   = document.getElementById('btn-analytics');
+    const open  = panel.classList.toggle('open');
+    btn.classList.toggle('on', open);
+    if (open) renderAnalytics();
+}
+
+// Resolves a CSS custom property (e.g. "var(--err)") to its current computed color so it can
+// be used as an inline SVG stroke color that still follows the active dark/light theme.
+function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function renderAnalytics() {
+    const panel = document.getElementById('analytics-panel');
+    if (!panel || !panel.classList.contains('open')) return;
+
+    const counts = {ERR:0, WRN:0, INF:0, DBG:0};
+    allEvents.forEach(e => {
+        const l = e.levelShort;
+        if (l === 'ERR' || l === 'CRT') counts.ERR++;
+        else if (l === 'WRN') counts.WRN++;
+        else if (l === 'INF') counts.INF++;
+        else counts.DBG++;
+    });
+    const total = counts.ERR + counts.WRN + counts.INF + counts.DBG || 1;
+    const segs = [
+        {k:'ERR', label:'Error (+ Critical)', color: cssVar('--err'), n: counts.ERR},
+        {k:'WRN', label:'Warning',            color: cssVar('--wrn'), n: counts.WRN},
+        {k:'INF', label:'Info',               color: cssVar('--inf'), n: counts.INF},
+        {k:'DBG', label:'Debug',              color: cssVar('--dbg2'),n: counts.DBG},
+    ];
+    const r = 50, c = 2 * Math.PI * r;
+    let offset = 0;
+    let circles = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${cssVar('--bg')}" stroke-width="16"/>`;
+    segs.forEach(s => {
+        if (!s.n) return;
+        const frac = s.n / total;
+        const len  = frac * c;
+        circles += `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${s.color}" stroke-width="16" ` +
+            `stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 60 60)" ` +
+            `style="cursor:pointer" onclick="setLevelFromAnalytics('${s.k}')"/>`;
+        offset += len;
+    });
+    const svg = document.getElementById('donut-svg');
+    if (svg) svg.innerHTML = circles;
+    const legend = document.getElementById('donut-legend');
+    if (legend) legend.innerHTML = segs.map(s =>
+        `<div class="an-leg-item" onclick="setLevelFromAnalytics('${s.k}')">
+           <span class="an-leg-dot" style="background:${s.color}"></span>${esc(s.label)}
+           <span class="an-leg-ct">${s.n}</span>
+         </div>`).join('');
+
+    // Per-service breakdown — top 8 by volume, bar length relative to the busiest service,
+    // red fill + a warning marker when that service has any Error/Critical events.
+    const svcCounts = {}, svcErr = {};
+    allEvents.forEach(e => {
+        const svc = (e.category || 'Unknown').split('.').pop() || 'Unknown';
+        svcCounts[svc] = (svcCounts[svc] || 0) + 1;
+        if (e.levelShort === 'ERR' || e.levelShort === 'CRT') svcErr[svc] = (svcErr[svc] || 0) + 1;
+    });
+    const entries = Object.entries(svcCounts).sort((a, b) => b[1] - a[1]).slice(0, 8);
+    const max = entries.length ? entries[0][1] : 1;
+    const breakdown = document.getElementById('svc-breakdown');
+    if (breakdown) {
+        breakdown.innerHTML = entries.length ? entries.map(([svc, n]) => {
+            const pct    = Math.max(4, Math.round(n / max * 100));
+            const hasErr = (svcErr[svc] || 0) > 0;
+            return `<div class="svc-bar-row" onclick="filterBySvc(null,'${esc(svc)}')">
+              <span class="svc-bar-name" title="${esc(svc)}">${esc(svc)}</span>
+              <span class="svc-bar-track"><span class="svc-bar-fill${hasErr ? ' has-err' : ''}" style="width:${pct}%"></span></span>
+              <span class="svc-bar-ct">${n}${hasErr ? ' ⚠' : ''}</span>
+            </div>`;
+        }).join('') : '<span class="d-empty">No events yet</span>';
+    }
+}
+
+// Clicking a donut slice/legend row re-uses the existing sidebar level filter so active-state
+// highlighting and the rest of the filter pipeline (search tags, footer, URL hash) stay in sync.
+function setLevelFromAnalytics(level) {
+    const target = Array.from(document.querySelectorAll('.sb-lf'))
+        .find(el => (el.getAttribute('onclick') || '').includes(`'${level}'`));
+    if (target) setLevel(target, level);
+    else { activeLevel = level; renderAll(); updateSearchTags(); pushFilterState(); }
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.2 — SAVED VIEWS
+// ══════════════════════════════════════════════════════════════════════
+const BUILTIN_VIEWS = [
+    {name: 'Errors only',      level: 'ERR'},
+    {name: 'Critical only',    level: 'CRT'},
+    {name: 'Last 5 minutes',   time: 5},
+];
+
+function getCustomViews() {
+    try { return JSON.parse(localStorage.getItem('sinksharp_saved_views') || '[]'); }
+    catch { return []; }
+}
+
+function allViews() {
+    return [...BUILTIN_VIEWS.map(v => ({...v, builtin: true})), ...getCustomViews()];
+}
+
+function toggleViewsPanel() {
+    const panel = document.getElementById('views-panel');
+    const open  = panel.classList.toggle('open');
+    if (open) {
+        renderViewsList();
+        setTimeout(() => document.addEventListener('click', closeViewsPanelOutside, {once:true}), 0);
+    }
+}
+
+function closeViewsPanelOutside(e) {
+    const wrap = document.getElementById('views-wrap');
+    if (wrap && !wrap.contains(e.target)) document.getElementById('views-panel').classList.remove('open');
+}
+
+function renderViewsList() {
+    const list = document.getElementById('views-list');
+    if (!list) return;
+    const rows = allViews();
+    list.innerHTML = rows.length ? rows.map((v, i) =>
+        `<div class="view-row" onclick="applyView(${i})">
+           <span>${esc(v.name)}</span>
+           ${v.builtin ? '' : `<button onclick="event.stopPropagation();deleteView(${i})" title="Delete">✕</button>`}
+         </div>`).join('') : '<span class="d-empty">No saved views yet</span>';
+}
+
+function applyView(i) {
+    const v = allViews()[i];
+    if (!v) return;
+    activeLevel    = v.level || '';
+    activeSvc      = v.svc   || '';
+    searchTerm     = v.q     || '';
+    timeFilterMins = v.time  || 0;
+    customFrom = 0; customTo = 0;
+    document.getElementById('search-input').value = searchTerm;
+    document.querySelectorAll('.sb-lf').forEach(el =>
+        el.classList.toggle('active', (el.getAttribute('onclick') || '').includes(`'${activeLevel}'`)));
+    document.getElementById('btn-range')?.classList.remove('on');
+    document.querySelectorAll('.tf').forEach(btn => {
+        const m = parseInt((btn.getAttribute('onclick') || '').match(/\d+/)?.[0] || '0', 10);
+        btn.classList.toggle('on', m === timeFilterMins);
+    });
+    renderAll();
+    rebuildServiceList();
+    updateSearchTags();
+    updateFooter();
+    pushFilterState();
+    document.getElementById('views-panel').classList.remove('open');
+}
+
+function saveCurrentView() {
+    const name = prompt('Name this view:');
+    if (!name) return;
+    const custom = getCustomViews();
+    custom.push({name, level: activeLevel, svc: activeSvc, q: searchTerm, time: timeFilterMins});
+    localStorage.setItem('sinksharp_saved_views', JSON.stringify(custom));
+    renderViewsList();
+}
+
+function deleteView(i) {
+    const customIdx = i - BUILTIN_VIEWS.length;
+    if (customIdx < 0) return;   // built-ins can't be deleted
+    const custom = getCustomViews();
+    custom.splice(customIdx, 1);
+    localStorage.setItem('sinksharp_saved_views', JSON.stringify(custom));
+    renderViewsList();
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.2 — BROWSER ALERT RULE (client-side only — see the panel's own note
+// about SinkSharp.Alerting for real Slack/Teams delivery)
+// ══════════════════════════════════════════════════════════════════════
+function toggleAlertsPanel() {
+    const panel = document.getElementById('alerts-panel');
+    const open  = panel.classList.toggle('open');
+    if (open) {
+        if (alertRule) {
+            document.getElementById('al-level').value  = alertRule.level;
+            document.getElementById('al-count').value  = alertRule.count;
+            document.getElementById('al-window').value = alertRule.mins;
+        }
+        renderAlertStatus();
+        setTimeout(() => document.addEventListener('click', closeAlertsPanelOutside, {once:true}), 0);
+    }
+}
+
+function closeAlertsPanelOutside(e) {
+    const wrap = document.getElementById('alerts-wrap');
+    if (wrap && !wrap.contains(e.target)) document.getElementById('alerts-panel').classList.remove('open');
+}
+
+function saveAlertRule() {
+    const level  = document.getElementById('al-level').value;
+    const count  = Math.max(1, parseInt(document.getElementById('al-count').value, 10) || 5);
+    const mins   = Math.max(1, parseInt(document.getElementById('al-window').value, 10) || 5);
+    alertRule = {level, count, mins};
+    localStorage.setItem('sinksharp_alert_rule', JSON.stringify(alertRule));
+    alertHits = [];
+    alertCooldownUntil = 0;
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+    renderAlertStatus();
+}
+
+function disableAlertRule() {
+    alertRule = null;
+    alertHits = [];
+    localStorage.removeItem('sinksharp_alert_rule');
+    const badge = document.getElementById('alerts-badge');
+    if (badge) badge.style.display = 'none';
+    renderAlertStatus();
+}
+
+// Called once per genuinely new live event (not history replay / "Load older" backfill —
+// those would otherwise flood the window with events the user already knew about).
+function evaluateAlertRule(e) {
+    if (!alertRule) return;
+    const lvl = e.levelShort;
+    const matches = alertRule.level === 'ERR'
+        ? (lvl === 'ERR' || lvl === 'CRT')
+        : (lvl === 'WRN' || lvl === 'ERR' || lvl === 'CRT');
+    if (!matches) return;
+
+    const now = Date.now();
+    alertHits.push(now);
+    const cutoff = now - alertRule.mins * 60000;
+    alertHits = alertHits.filter(t => t >= cutoff);
+
+    if (alertHits.length >= alertRule.count && now >= alertCooldownUntil) {
+        fireAlert(e);
+        alertCooldownUntil = now + 5 * 60000;   // 5 min cooldown — mirrors AlertRule's default
+        alertHits = [];
+    }
+    renderAlertStatus();
+}
+
+function fireAlert(e) {
+    const what = alertRule.level === 'ERR' ? 'errors' : 'warnings+';
+    const msg  = `${alertRule.count} ${what} in ${alertRule.mins}m — latest: ` +
+        (e.message || e.renderedMessage || e.messageTemplate || '').slice(0, 100);
+    const badge = document.getElementById('alerts-badge');
+    if (badge) badge.style.display = 'inline';
+    if ('Notification' in window && Notification.permission === 'granted') {
+        try { new Notification('SinkSharp alert', {body: msg}); } catch {}
+    }
+    const status = document.getElementById('alert-status');
+    if (status) status.dataset.lastFired = new Date().toLocaleTimeString();
+}
+
+function renderAlertStatus() {
+    const el = document.getElementById('alert-status');
+    if (!el) return;
+    if (!alertRule) { el.textContent = 'No alert rule set.'; return; }
+    const what = alertRule.level === 'ERR' ? 'errors (+ critical)' : 'warnings or worse';
+    const last = el.dataset.lastFired ? ` · last fired ${el.dataset.lastFired}` : '';
+    el.innerHTML = `Watching: <b>${alertRule.count} ${esc(what)} / ${alertRule.mins}m</b> — ` +
+        `${alertHits.length}/${alertRule.count} now${last}`;
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// v1.2 — SHOW SURROUNDING LOGS (chronological neighbors, filters ignored)
+// ══════════════════════════════════════════════════════════════════════
+function showSurrounding(id) {
+    const idx = allEvents.findIndex(x => x.id === id);
+    if (idx < 0) return;
+    const start = Math.max(0, idx - 5), end = Math.min(allEvents.length, idx + 6);
+    const slice = allEvents.slice(start, end);
+    const rows = slice.map(e => {
+        const time = new Date(e.timestamp).toLocaleTimeString('en-GB',
+            {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+        const msg  = (e.message || e.renderedMessage || e.messageTemplate || '');
+        const cur  = e.id === id ? ' style="background:var(--bg4);border-left:2px solid var(--accent)"' : '';
+        return `<div${cur} style="display:flex;gap:8px;padding:3px 6px;font-size:11px;cursor:pointer" onclick="selectRow('${e.id}')">
+          <span style="color:var(--muted);flex-shrink:0">${esc(time)}</span>
+          <span class="log-lvl lvl-${e.levelShort||'INF'}" style="flex-shrink:0">${esc(e.levelShort||'INF')}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(msg)}</span>
+        </div>`;
+    });
+    document.getElementById('tab-details')?.insertAdjacentHTML('beforeend',
+        `<div class="d-sect" style="margin-top:12px">Surrounding events (chronological, filters ignored)</div>` +
+        `<div style="border:1px solid var(--border);border-radius:var(--radius)">${rows.join('')}</div>`);
+}
+
 
 // ── Shareable URL with active filters (#2) ─────────────────────────────────
 // Format: #level=ERR&service=OrderApi&corr=abc123&q=payment&time=60
@@ -1848,6 +2317,7 @@ function toggleTheme() {
 // ══════════════════════════════════════════════════════════════════════
 applyFiltersFromHash();
 renderTokenUI();
+renderAlertStatus();
 document.getElementById('log-list').addEventListener('scroll', function() {
     if (this.scrollTop === 0) {
         autoScroll = true;

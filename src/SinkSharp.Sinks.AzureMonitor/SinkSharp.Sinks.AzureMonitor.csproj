@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>SinkSharp.Sinks.AzureMonitor</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <Description>Azure Monitor sink for SinkSharp. Pushes log events directly to a Log Analytics workspace via a Data Collection Rule (DCR), using the Azure Monitor Logs Ingestion API — no Log Analytics agent, no Event Hub or storage account in between.</Description>
+    <PackageTags>logging sinksharp azure azuremonitor loganalytics dcr dotnet dotnet9 structured-logging seq-alternative</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• AzureMonitorSink — pushes log events to a Log Analytics custom table (or built-in stream) via a Data Collection Rule, using the official Azure.Monitor.Ingestion client
+• Authenticates via any Azure.Identity TokenCredential — DefaultAzureCredential by default, so managed identity works with zero extra config in Azure, and developer credentials (Azure CLI, Visual Studio, etc.) work locally
+• Batches locally (BatchSize / FlushInterval, same convention as SinkSharp.Sinks.OpenTelemetry's OTLP sink); Error and Critical events flush immediately. LogsIngestionClient itself still splits an oversized batch into multiple requests and gzip-compresses the body — SinkSharp's batching only controls how many events accumulate locally before one client call
+• Flat JSON row per event: TimeGenerated, Level, Message, Category, CorrelationId, TraceId, SpanId, Exception, Properties (the full structured property bag) — documented table schema assumed when the DCR has no transform configured; add a KQL transform on the DCR to remap column names/types instead
+• OnUploadError hook for partial-batch failures (a malformed field in a few records) without failing the whole upload
+• Bring your own LogsIngestionClient via IngestionClient for custom retry policy, sovereign cloud audience, or a client you already manage elsewhere
+• A failed upload propagates out of EmitAsync like every other SinkSharp network sink — caught and counted by LogPipeline's own per-sink failure isolation, not swallowed here
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+    </PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Azure.Monitor.Ingestion" Version="1.1.2" />
+    <PackageReference Include="Azure.Identity" Version="1.13.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
+  </ItemGroup>
+</Project>

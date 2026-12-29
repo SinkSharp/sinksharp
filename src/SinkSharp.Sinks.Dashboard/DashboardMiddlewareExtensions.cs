@@ -216,7 +216,9 @@ public static class DashboardMiddlewareExtensions
         var html  = DashboardHtml.Content
             .Replace("__AUTH_MODE__", authMode)
             .Replace("__CATCHUP_INTERVAL_MS__", opts.CatchUpIntervalMs.ToString())
-            .Replace("__CATCHUP_COUNT__", opts.CatchUpCount.ToString());
+            .Replace("__CATCHUP_COUNT__", opts.CatchUpCount.ToString())
+            .Replace("__CORE_VERSION__", DashboardHtml.CoreVersion)
+            .Replace("__DASHBOARD_VERSION__", DashboardHtml.DashboardVersion);
         var ui    = app.MapGet(pathPrefix, () => Results.Content(html, "text/html"));
 
         // Hub and stats

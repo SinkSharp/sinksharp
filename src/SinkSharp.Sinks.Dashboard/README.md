@@ -12,7 +12,7 @@ Add [SinkSharp.Sinks.Dashboard.Redis](https://www.nuget.org/packages/SinkSharp.S
 
 ```bash
 dotnet add package SinkSharp.Core
-dotnet add package SinkSharp.Sinks.Dashboard --version 1.1.0
+dotnet add package SinkSharp.Sinks.Dashboard --version 1.1.1
 ```
 
 ---
@@ -250,7 +250,7 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 | JWT expiry warning — token bar reappears 60 s before expiry | v1.0.1 |
 | **Property filter panel** — filter by any structured property key/value | **v1.0.5** |
 | **Log event bookmarking / pinning** — sticky Pinned section, max 10 pins | **v1.0.5** |
-| **📌 Only toolbar button** — show only pinned in main log list | **v1.0.5** |
+| **★ Only toolbar button** — show only pinned in main log list | **v1.0.5** |
 | **⊞ Pinned toolbar button** — full-screen pinned view, auto-closes on last unpin | **v1.0.5** |
 | **Load older** — page back through history; level, search and correlation filters applied on the server | **v1.1.0** |
 | **Pluggable history store** — in-memory by default, Redis Streams with `SinkSharp.Sinks.Dashboard.Redis` | **v1.1.0** |
@@ -261,6 +261,13 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 | **Auto-catch-up while degraded** — new events still appear without a manual refresh when the backplane or history store is temporarily unreachable | **v1.1.0** |
 | **Token mode covers the live stream, stats and history** | **v1.1.0** |
 | **Health endpoint** — `GET {dashboard}/health`, plus `AddSinkSharpDashboardHealthCheck()` for ASP.NET Core health checks | **v1.1.0** |
+| Footer's Core version always matches the Core package actually installed, even across independent Core releases | **v1.1.1** |
+| **Insights panel** — events-by-level donut and events-by-service breakdown, click-to-filter | **v1.2.0** |
+| **Saved views** — built-in presets plus your own saved filter combinations | **v1.2.0** |
+| **Browser alert rule** — threshold-based browser notification on the live event stream | **v1.2.0** |
+| **Custom time range** — explicit From/To picker alongside the quick-filter buttons | **v1.2.0** |
+| **Show context** — jump from any event to its chronological neighbors | **v1.2.0** |
+| Bookmark/pin uses one consistent star (☆/★) convention everywhere | **v1.2.0** |
 
 ---
 
@@ -274,6 +281,17 @@ app.UseSinkSharpDashboard("/sinksharp/dashboard", opts =>
 ---
 
 ## Release notes
+
+### v1.2.0
+- **Insights panel** — `📊 Insights` toolbar button opens an events-by-level donut and an events-by-service breakdown, both computed from the in-memory buffer and click-to-filter, following the active theme
+- **Saved views** — `👁 Views` toolbar button: 3 built-in presets (Errors only, Critical only, Last 5 minutes) plus your own saved filter combinations, stored in the browser
+- **Browser alert rule** — `🔔 Alerts` toolbar button: set a threshold (e.g. 5 errors in 5 minutes) and get a browser notification while the tab is open, evaluated against genuinely new live events. Independent of `SinkSharp.Alerting` — wire that package's `AlertRule`/`AlertingSink` into your app's code for Slack/Teams delivery
+- **Custom time range** — a `Range…` popover next to the quick-filter buttons for an explicit From/To window
+- **Show context** — a button in the event detail panel jumps to the 5 chronological neighbors before/after the selected event, ignoring active filters
+- Bookmark/pin now uses one consistent star convention (☆ unpinned, ★ pinned) everywhere it appears
+
+### v1.1.1
+- Fixed: the footer's `SinkSharp vX.Y.Z` label was a hardcoded string in Dashboard's own HTML, so it quietly fell out of date whenever Core shipped a new version on its own. It's now read via reflection off the Core assembly Dashboard actually loads at runtime, so it tracks whatever Core version NuGet resolved for your app — nothing to configure, nothing that changes how you install either package.
 
 ### v1.1.0
 - **Pluggable history store** — `IDashboardHistoryStore`. The in-memory buffer is the default, so existing setups work as they are. `SinkSharp.Sinks.Dashboard.Redis` adds Redis Streams for history shared across pods and preserved across restarts.

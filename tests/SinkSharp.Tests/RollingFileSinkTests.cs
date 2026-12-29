@@ -231,6 +231,139 @@ public sealed class RollingFileSinkTests : IAsyncDisposable
             "all concurrent events must be written without data loss");
     }
 
+    // ── Property value types (regression coverage for the Native AOT fix) ──────
+    // Serialize() used to hand a Dictionary<string, object?> straight to JsonSerializer.Serialize
+    // (object), which threw System.NotSupportedException under Native AOT the moment a property's
+    // boxed runtime type had no reflection metadata available. It now writes each value itself via
+    // Utf8JsonWriter by a type switch, so these exercise every branch of that switch directly rather
+    // than only through FluentAssertions string-contains checks, which wouldn't catch a value that
+    // silently serialized as the wrong JSON kind (e.g. a number written as a quoted string).
+
+    [Fact]
+    public async Task EmitAsync_IntProperty_WrittenAsJsonNumber()
+    {
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Count {Count}", [7]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("Count").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Number);
+        doc.RootElement.GetProperty("Count").GetInt64().Should().Be(7);
+    }
+
+    [Fact]
+    public async Task EmitAsync_HighPrecisionDecimalProperty_NoPrecisionLoss()
+    {
+        // Guards against a regression caught during review: the numeric branch originally widened
+        // decimal -> double before writing, which loses precision decimal can hold that double can't.
+        var amount = 123456789012345.123456789m;
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Amount {Amount}", [amount]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("Amount").GetDecimal().Should().Be(amount);
+    }
+
+    [Fact]
+    public async Task EmitAsync_DoubleProperty_WrittenAsJsonNumber()
+    {
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Price {Price}", [19.99]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("Price").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Number);
+        doc.RootElement.GetProperty("Price").GetDouble().Should().Be(19.99);
+    }
+
+    [Fact]
+    public async Task EmitAsync_BoolProperty_WrittenAsJsonBoolean()
+    {
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Active {IsActive}", [true]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("IsActive").ValueKind.Should().Be(System.Text.Json.JsonValueKind.True);
+    }
+
+    [Fact]
+    public async Task EmitAsync_NullProperty_WrittenAsJsonNull()
+    {
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Value {Value}", [null]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("Value").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task EmitAsync_GuidProperty_WrittenAsJsonString()
+    {
+        var id = Guid.NewGuid();
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Id {Id}", [id]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("Id").GetString().Should().Be(id.ToString());
+    }
+
+    [Fact]
+    public async Task EmitAsync_DateTimeOffsetProperty_WrittenAsIsoString()
+    {
+        var when = DateTimeOffset.UtcNow;
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "When {When}", [when]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("When").GetString().Should().Be(when.ToString("O"));
+    }
+
+    [Fact]
+    public async Task EmitAsync_EnumProperty_WrittenAsJsonString()
+    {
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Status {Status}", [LogLevel.Warning]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("Status").GetString().Should().Be("Warning");
+    }
+
+    [Fact]
+    public async Task EmitAsync_ListProperty_WrittenAsJsonArray()
+    {
+        await using var sink = new RollingFileSink(_dir, "App");
+        await sink.EmitAsync(MakeEvent(LogLevel.Information, "Tags {Tags}", [new List<string> { "a", "b", "c" }]), CancellationToken.None);
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        var tags = doc.RootElement.GetProperty("Tags");
+        tags.ValueKind.Should().Be(System.Text.Json.JsonValueKind.Array);
+        tags.EnumerateArray().Select(e => e.GetString()).Should().BeEquivalentTo(["a", "b", "c"]);
+    }
+
+    [Fact]
+    public async Task EmitAsync_UnknownComplexTypeProperty_FallsBackToToString_DoesNotThrow()
+    {
+        // The exact failure mode this fix addresses: a property value whose runtime type has no
+        // JsonTypeInfo available (previously this path threw NotSupportedException under Native AOT).
+        await using var sink = new RollingFileSink(_dir, "App");
+        var act = async () => await sink.EmitAsync(
+            MakeEvent(LogLevel.Information, "Order {Order}", [new { Id = 1, Customer = "Alice" }]),
+            CancellationToken.None);
+
+        await act.Should().NotThrowAsync();
+        await sink.FlushAsync(CancellationToken.None);
+
+        var doc = System.Text.Json.JsonDocument.Parse(ReadLines()[0]);
+        doc.RootElement.GetProperty("Order").ValueKind.Should().Be(System.Text.Json.JsonValueKind.String);
+    }
+
     // ── Directory ──────────────────────────────────────────────────────────────
 
     [Fact]

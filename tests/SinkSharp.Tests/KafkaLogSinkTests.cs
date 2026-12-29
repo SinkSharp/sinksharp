@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using Confluent.Kafka;
@@ -711,6 +712,58 @@ public sealed class KafkaLogSinkTests
         var result = await sink.TestConnectionAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
+    }
+
+    // ── Native AOT serialization regression coverage ──────────────────────────
+    // KafkaLogSink used to serialize via JsonSerializer on a boxed Dictionary<string, object?>,
+    // which throws under Native AOT (see Serialize's AOT note). These tests exercise the
+    // Utf8JsonWriter-based replacement, asserting the correct JsonValueKind for each type branch
+    // (not just a string-contains check) so a value silently serialized as the wrong kind, or a
+    // precision-losing numeric conversion, would be caught.
+
+    [Fact]
+    public async Task EmitAsync_HighPrecisionDecimalProperty_NoPrecisionLoss()
+    {
+        var producer = new FakeKafkaProducer();
+        var sink = new KafkaLogSink(new KafkaLogSinkOptions { Topic = "myapp-logs", Producer = producer });
+
+        await sink.EmitAsync(
+            new LogEvent(LogLevel.Information, "Amount {Amount}", [123456789012345.123456789m], null, "MyApp.Billing"),
+            CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(producer.Produced[0].Message.Value);
+        doc.RootElement.GetProperty("Amount").GetDecimal().Should().Be(123456789012345.123456789m);
+    }
+
+    [Fact]
+    public async Task EmitAsync_BoolAndNullProperties_WrittenAsCorrectJsonKind()
+    {
+        var producer = new FakeKafkaProducer();
+        var sink = new KafkaLogSink(new KafkaLogSinkOptions { Topic = "myapp-logs", Producer = producer });
+
+        await sink.EmitAsync(
+            new LogEvent(LogLevel.Information, "Flag {Flag} Note {Note}", [true, null], null, "MyApp"),
+            CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(producer.Produced[0].Message.Value);
+        doc.RootElement.GetProperty("Flag").ValueKind.Should().Be(JsonValueKind.True);
+        doc.RootElement.GetProperty("Note").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task EmitAsync_ListProperty_WrittenAsJsonArray()
+    {
+        var producer = new FakeKafkaProducer();
+        var sink = new KafkaLogSink(new KafkaLogSinkOptions { Topic = "myapp-logs", Producer = producer });
+
+        await sink.EmitAsync(
+            new LogEvent(LogLevel.Information, "Tags {Tags}", [new List<string> { "a", "b", "c" }], null, "MyApp"),
+            CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(producer.Produced[0].Message.Value);
+        var tags = doc.RootElement.GetProperty("Tags");
+        tags.ValueKind.Should().Be(JsonValueKind.Array);
+        tags.EnumerateArray().Select(e => e.GetString()).Should().Equal("a", "b", "c");
     }
 
     // ── Helpers ────────────────────────────────────────────────────────────────

@@ -1,3 +1,41 @@
+## [SinkSharp.Sinks.Dashboard 1.2.0] — 2026-12-26 — Insights, saved views, browser alerts, custom time range
+
+### Added
+- **Insights panel** — a collapsible panel (`📊 Insights` toolbar button) with an events-by-level donut and an events-by-service breakdown bar list, both computed client-side from the in-memory buffer and click-to-filter (clicking a slice/legend row or a service bar applies the same filter as the sidebar).
+- **Saved views** (`👁 Views` toolbar button) — three built-in presets (Errors only, Critical only, Last 5 minutes) plus user-saved filter combinations (level/service/search/time), persisted to `localStorage`.
+- **Browser alert rule** (`🔔 Alerts` toolbar button) — a client-side threshold rule (e.g. "5 errors in 5 minutes") evaluated against the live event stream; fires a browser `Notification` while the tab is open. Deliberately independent of the `SinkSharp.Alerting` package: has no reference to it and does nothing if it isn't installed. The panel's own copy points users at `SinkSharp.Alerting`'s `AlertRule`/`AlertingSink` for real Slack/Teams delivery rather than attempting to reach into a separately-wired `AlertingSink`'s rule state, which isn't exposed for a different process (the dashboard) to read.
+- **Custom time range** (`Range…` button next to the existing quick 5m/30m/1h buttons) — explicit From/To datetime pickers, applied alongside the existing filters.
+- **"Show context"** button in the event detail panel's Details tab — lists the chronological neighbors (5 before/5 after) of the selected event from the in-memory buffer, ignoring all active filters.
+
+### Changed
+- Bookmark/pin now uses a single star convention (☆ unpinned, gold ★ pinned) everywhere — the row button, the `Only` toolbar button, the pinned section header, and the full pinned view — replacing the previous two-emoji scheme (🔖 to pin, 📌 once pinned), which used different icons for the same concept depending on state.
+- No new package dependencies, no new server endpoints, no changes to `DashboardOptions` or wire format — this is all additive markup/CSS/JS inside the existing single-file dashboard page (`DashboardHtml.cs`).
+
+## [SinkSharp.Sinks.AzureMonitor 1.0.0] — 2026-12-26 — Initial release
+
+### Added
+- **`AzureMonitorSink`** — pushes log events directly to a Log Analytics workspace via a Data Collection Rule (DCR), using the official `Azure.Monitor.Ingestion` client. No Log Analytics agent, no Event Hub or storage account in between, and no dependency on the legacy HTTP Data Collector API.
+- Authenticates via any `Azure.Identity` `TokenCredential` — `DefaultAzureCredential` by default, so managed identity works with zero extra config in Azure, and developer credentials (Azure CLI, Visual Studio, etc.) work locally.
+- Batches locally (`BatchSize` / `FlushInterval`, same convention as `SinkSharp.Sinks.OpenTelemetry`'s OTLP sink); Error and Critical events flush immediately. `LogsIngestionClient` itself still splits an oversized batch into multiple requests and gzip-compresses the body — this sink's batching only controls how many events accumulate locally before one client call, not the wire-size limit.
+- Flat JSON row per event: `TimeGenerated`, `Level`, `Message`, `Category`, `CorrelationId`, `TraceId`, `SpanId`, `Exception`, `Properties` (the full structured property bag) — documented table schema assumed when the DCR has no transform configured; add a KQL transform on the DCR instead to remap column names or types.
+- `OnUploadError` hook for partial-batch failures (a malformed field in a few records) without failing the whole upload.
+- Bring your own `LogsIngestionClient` via `IngestionClient` for a custom retry policy, a sovereign-cloud audience, or a client you already manage elsewhere.
+- A failed upload propagates out of `EmitAsync` like every other SinkSharp network sink — caught and counted by `LogPipeline`'s own per-sink failure isolation, not swallowed here. Declares `ISink.SupportsSafeShutdownRetry = true` (the interface default) — the upload is a plain HTTP client call awaited directly by this sink, the same category as the Slack/Teams/OTel sinks, not handed off to an independent transport the way `SinkSharp.Sinks.Kafka`'s produce call is.
+
+## [SinkSharp.Alerting 1.0.0] — 2026-12-18 — Initial release: threshold-based alert rules
+
+### Added
+- **`AlertRule`** — a predicate (defaults to `Error`/`Critical`), a `Threshold` count, a trailing `Window`, and a `Cooldown`.
+- **`AlertingSink`** — wraps any existing `ISink` as the delivery transport (typically `SinkSharp.Sinks.Slack`'s `SlackWebhookSink` or `SinkSharp.Sinks.MicrosoftTeams`'s `TeamsWebhookSink`). Evaluates every configured rule against every event it receives; once a rule's predicate has matched `Threshold` times within `Window`, fires one alert through the delivery sink and suppresses re-firing for `Cooldown`. Firing also clears the rule's window, so a single subsequent event can't immediately re-trip it once cooldown elapses.
+- This answers a different question than a per-sink minimum level: `WriteTo(slackSink, LogLevel.Error)` notifies on every error; `WriteTo(new AlertingSink(slackSink, rules))` notifies once when errors start spiking — a count-over-time condition a single `EmitAsync` call has no state to evaluate on its own.
+- Each rule keeps its own in-process, lock-protected sliding window — O(1) amortized per event, no external state store, no extra network calls beyond the delivery sink's own.
+- The alert event is delivered via the wrapped sink's own `EmitAsync`, with a fully-formed message in `LogEvent.MessageTemplate` summarizing the rule name, matched count, actual elapsed span, configured threshold/window, and the triggering event's own message. Relies on the existing `RenderedMessage`-empty fallback both `SlackWebhookSink` and `TeamsWebhookSink` already implement for exactly this case (a direct `EmitAsync` call bypassing the pipeline's formatter stage).
+- `AlertingSink.SupportsSafeShutdownRetry` forwards the delivery sink's own value. Delivery failures are not swallowed — they surface through the pipeline's own sink-failure logging (stderr + `LogPipeline.SinkFailureCount`), same as any other sink.
+- New tests in `AlertingSinkTests.cs` covering below/at/above threshold, cooldown suppression, non-matching events, custom predicates, independent multi-rule windows, post-fire window reset, the no-rules constructor guard, and `SupportsSafeShutdownRetry` forwarding.
+- No breaking changes to any other package — this is a new, standalone package depending only on `SinkSharp.Core`.
+
+---
+
 ## [SinkSharp.Core 1.2.2] — 2026-12-10 — Fixed a PII-masking bug that could corrupt GUIDs and trace/span IDs
 
 ### Fixed
@@ -365,6 +403,25 @@
 - CSV export renders special characters and non-ASCII text correctly — UTF-8 BOM added
 
 ---
+
+## [SinkSharp.Sinks.NATS 1.0.1] — 2026-12-28 — Native AOT support
+
+### Added
+- **Works in Native AOT–published apps.** JSON is written directly with `Utf8JsonWriter`, with every numeric type going through its own native overload (`byte` through `decimal`) for full precision on high-precision `decimal` properties.
+- Output format and the `ShrinkToFit` oversized-payload truncate/drop behavior are unchanged.
+
+## [SinkSharp.Sinks.Kafka 1.0.2] — 2026-12-28 — Native AOT support
+
+### Added
+- **Works in Native AOT–published apps.** `Serialize()` and `ShrinkToFit()` build JSON directly with `Utf8JsonWriter`, with every numeric type going through its own native overload for full precision on high-precision `decimal` properties.
+- Output format, partition-key selection, and `ShrinkToFit` truncate/drop behavior are unchanged.
+
+## [SinkSharp.Sinks.File 1.0.3] — 2026-12-28 — Native AOT support
+
+### Added
+- **Works in Native AOT–published apps.** `Serialize()` writes JSON directly with `Utf8JsonWriter`, switching on each property value's runtime type (`string`, numeric types, `bool`, `DateTime`/`DateTimeOffset`, `Guid`, `TimeSpan`, `Enum`, `IEnumerable`, with `ToString()` as the final fallback), with every numeric type going through its own native overload for full precision on high-precision `decimal` properties.
+- Output format (the `@t`/`@l`/`@mt`/`@m`/`@i`/`@cat`/`@x`/`@xt` CLEF-style field names, one JSON object per line) is unchanged.
+- `SinkSharp.Sinks.Kafka` and `SinkSharp.Sinks.NATS` ship the same Native AOT support in this release — see `SinkSharp.Sinks.Kafka 1.0.2` and `SinkSharp.Sinks.NATS 1.0.1` below.
 
 ## [SinkSharp.Sinks.File 1.0.2] — 2026-10-25
 - README updated with Core 1.0.8 compatibility note. No functional changes.

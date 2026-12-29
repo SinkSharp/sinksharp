@@ -18,7 +18,14 @@
     <PackageReference Include="Microsoft.AspNetCore.Http" Version="2.3.14" />
     <!-- ConfigurationBuilder / AddInMemoryCollection, for SinkSharpConfigurationExtensionsTests -->
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.15" />
-    
+    <!-- Mocks LogsIngestionClient directly for AzureMonitorSinkTests — every Azure SDK track-2
+         client ships a protected parameterless ctor + virtual public methods for exactly this,
+         so no wrapper interface is needed around it -->
+    <PackageReference Include="Moq" Version="4.20.72" />
+    <!-- Explicit so Response/RequestFailedException (used directly in AzureMonitorSinkTests)
+         resolve without relying on transitive flow through the ProjectReference below; version
+         matches SinkSharp.Sinks.AzureMonitor.csproj's own pin -->
+    <PackageReference Include="Azure.Monitor.Ingestion" Version="1.1.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -30,8 +37,13 @@
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.Slack\SinkSharp.Sinks.Slack.csproj" />
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.MicrosoftTeams\SinkSharp.Sinks.MicrosoftTeams.csproj" />
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.Kafka\SinkSharp.Sinks.Kafka.csproj" />
+    <!-- Was missing before this edit — AlertingSinkTests.cs couldn't resolve AlertRule/AlertingSink
+         without it (confirmed from your build error log) -->
+    <ProjectReference Include="..\..\src\SinkSharp.Alerting\SinkSharp.Alerting.csproj" />
+    <!-- Also missing — NatsLogSinkTests.cs couldn't resolve the SinkSharp.Sinks.NATS namespace -->
     <ProjectReference Include="..\..\src\SinkSharp.Sinks.NATS\SinkSharp.Sinks.NATS.csproj" />
+    <ProjectReference Include="..\..\src\SinkSharp.Sinks.AzureMonitor\SinkSharp.Sinks.AzureMonitor.csproj" />
   </ItemGroup>
 
-   
+
 </Project>

@@ -120,7 +120,9 @@ public sealed class DashboardServer : IAsyncDisposable
                     .Replace("__SINKSHARP_PATH__", "")
                     .Replace("__AUTH_MODE__", "none")
                     .Replace("__CATCHUP_INTERVAL_MS__", CatchUpIntervalMs.ToString())
-                    .Replace("__CATCHUP_COUNT__", CatchUpCount.ToString()),
+                    .Replace("__CATCHUP_COUNT__", CatchUpCount.ToString())
+                    .Replace("__CORE_VERSION__", DashboardHtml.CoreVersion)
+                    .Replace("__DASHBOARD_VERSION__", DashboardHtml.DashboardVersion),
                 "text/html"));
 
         var hubCtx = _app.Services.GetRequiredService<IHubContext<LogHub>>();

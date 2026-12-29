@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net9.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <PackageId>SinkSharp.Alerting</PackageId>
+    <Version>1.0.0</Version>
+    <Authors>SinkSharp</Authors>
+    <Company>SinkSharp</Company>
+    <Copyright>Copyright © 2026 SinkSharp</Copyright>
+    <Description>Threshold-based alert rules for SinkSharp. AlertingSink watches the event stream for a rule's condition crossing N occurrences within a trailing window, then fires one notification through any existing sink — typically SinkSharp.Sinks.Slack or SinkSharp.Sinks.MicrosoftTeams — with a built-in cooldown so a sustained spike sends one alert, not one per event.</Description>
+    <PackageTags>logging sinksharp alerting alerts webhooks threshold monitoring dotnet dotnet9 structured-logging</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageProjectUrl>https://www.sinksharp.com</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/SinkSharp</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReleaseNotes>
+v1.0.0 — Initial release
+• AlertRule — a predicate (defaults to Error/Critical), a threshold count, a trailing window, and a cooldown
+• AlertingSink — wraps any existing ISink (Slack, Teams, or your own) as the delivery transport; fires one alert once a rule's threshold is crossed within its window, then suppresses re-firing for the cooldown period
+• Per-rule sliding-window counting with no external state store — in-process, lock-protected, O(1) amortized per event
+• Alert message includes the rule name, matched count, the actual elapsed span, the configured threshold/window, and the triggering event's message — delivered via the wrapped sink's own formatting (Slack blocks / Teams Adaptive Card)
+• Wire it in like any other sink: builder.WriteTo(new AlertingSink(deliverySink, rules))
+• Forwards ISink.SupportsSafeShutdownRetry from the delivery sink; never crashes the pipeline — delivery failures surface through the pipeline's own sink-failure logging, same as every other sink
+See full changelog: https://github.com/SinkSharp/.github/blob/main/profile/CHANGELOG.md
+    </PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="icon.png" Pack="true" PackagePath="\" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
+  </ItemGroup>
+</Project>

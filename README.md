@@ -43,6 +43,7 @@ See [benchmarks/README.md](benchmarks/README.md) for full methodology and raw nu
 | [SinkSharp.Sinks.MicrosoftTeams](src/SinkSharp.Sinks.MicrosoftTeams) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.MicrosoftTeams.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.MicrosoftTeams) | Push alerting — Teams channel Workflow webhook, Adaptive Card |
 | [SinkSharp.Sinks.Kafka](src/SinkSharp.Sinks.Kafka) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.Kafka.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.Kafka) | Publishes log events as JSON to an Apache Kafka topic, via Confluent.Kafka |
 | [SinkSharp.Sinks.NATS](src/SinkSharp.Sinks.NATS) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.NATS.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.NATS) | Publishes log events as JSON to a NATS subject, via NATS.Net, with optional JetStream persistence |
+| [SinkSharp.Sinks.AzureMonitor](src/SinkSharp.Sinks.AzureMonitor) | [![NuGet](https://img.shields.io/nuget/v/SinkSharp.Sinks.AzureMonitor.svg)](https://www.nuget.org/packages/SinkSharp.Sinks.AzureMonitor) | Direct log push to Azure Monitor / Log Analytics via a Data Collection Rule |
 
 ---
 
@@ -107,10 +108,15 @@ Mounts on your existing ASP.NET Core app at the same host and port. No extra pro
 - 🩺 **v1.1.0** — `GET {dashboard}/health` and `AddSinkSharpDashboardHealthCheck()`: a reachability check for the history store, independent of whether a dashboard tab is open
 - 🔍 Filter by level, service, correlation ID, time range (All / 5m / 30m / 1h)
 - 🔎 Full-text search (plain text or regex toggle)
-- 🔖 **v1.0.5** — Pin / bookmark individual events to a sticky `Pinned` section above the log list
+- ★ **v1.0.5** — Pin / bookmark individual events to a sticky `Pinned` section above the log list
 - 🏷️ **v1.0.5** — Property filter panel: filter by any structured key/value from the current buffer
-- 📌 **v1.0.5** — `📌 Only` toolbar button: show only pinned events in the main log list
+- ★ **v1.0.5** — `★ Only` toolbar button: show only pinned events in the main log list
 - ⊞ **v1.0.5** — `⊞ Pinned` toolbar button: full-screen pinned view with Unpin all and Back to logs
+- 📊 **v1.2.0** — Insights panel: events-by-level donut and events-by-service breakdown, click-to-filter
+- 👁 **v1.2.0** — Saved views: built-in presets plus your own saved filter combinations
+- 🔔 **v1.2.0** — Browser alert rule: threshold-based browser notification on the live event stream
+- ⏱️ **v1.2.0** — Custom time range: explicit From/To picker alongside the quick-filter buttons
+- 🔍 **v1.2.0** — Show context: jump from any event to its chronological neighbors
 - 📋 Properties tab, stack trace tab, JSON copy, CSV export (UTF-8 BOM)
 - 📊 Queue stats — pending / processed / dropped (polled every 2s)
 - 🔁 Reconnect indicator — shows retry count during SignalR reconnect
@@ -515,6 +521,7 @@ Same CLEF-like JSON shape as the File sink, per-event partition key defaulting t
 - **Typed security for every real-world setup** — mTLS, SASL_SSL, and SASL_PLAINTEXT are first-class configuration options, not something you assemble from a generic settings dictionary
 - **Two escape hatches, not one** — `AdditionalConfig` for any advanced setting not yet exposed as a typed option, and a fully bring-your-own, externally-owned producer for complete control when you need it
 - **Graceful handling of oversized payloads** — an oversized property is dropped individually with the rest of the message intact, instead of failing the whole log event
+- **Works in Native AOT–published apps** — JSON serialization doesn't rely on reflection
 
 See [SinkSharp.Sinks.Kafka](src/SinkSharp.Sinks.Kafka) for the full reference, and [SinkSharp.KafkaSample](samples/SinkSharp.KafkaSample) for a runnable example against a local Docker broker.
 
@@ -549,8 +556,37 @@ Same CLEF-like JSON shape as the File and Kafka sinks, a fixed subject by defaul
 - **Typed security for every real-world setup** — token, username/password, NKey, and JWT-credentials-file authentication, plus TLS (including mutual TLS), are first-class configuration options, not something you assemble from a generic settings object
 - **Two escape hatches, not one** — `AdditionalConfig` for any advanced client setting not yet exposed as a typed option, and a fully bring-your-own, externally-owned connection for complete control when you need it
 - **Graceful handling of oversized payloads** — an oversized property is dropped individually with the rest of the message intact, instead of failing the whole log event
+- **Works in Native AOT–published apps** — JSON serialization doesn't rely on reflection
 
 See [SinkSharp.Sinks.NATS](src/SinkSharp.Sinks.NATS) for the full reference.
+
+---
+
+
+## Azure Monitor — direct DCR push
+
+Pushes log events straight to a Log Analytics workspace via a Data Collection Rule (DCR), using the official Azure Monitor Logs Ingestion API — no Log Analytics agent, no Event Hub or storage account in between, and no dependency on the legacy HTTP Data Collector API.
+
+```bash
+dotnet add package SinkSharp.Sinks.AzureMonitor
+```
+
+```csharp
+builder.Services.AddSinkSharp(options => options
+    .WriteTo(new ColoredConsoleSink())
+    .WriteTo(new AzureMonitorSink(new AzureMonitorSinkOptions
+    {
+        Endpoint             = new Uri("https://my-dce-xxxx.eastus-1.ingest.monitor.azure.com"),
+        DataCollectionRuleId = "dcr-0123456789abcdef0123456789abcdef",
+        StreamName           = "Custom-SinkSharpLogs_CL",
+        // Credential defaults to DefaultAzureCredential() — managed identity in Azure,
+        // your own Azure CLI/Visual Studio login locally.
+    })));
+```
+
+Needs a one-time Azure setup — a Log Analytics workspace, a custom table, a Data Collection Endpoint, and a DCR tying them together — before the first event lands. Flat JSON row per event (`TimeGenerated`, `Level`, `Message`, `Category`, `CorrelationId`, `TraceId`, `SpanId`, `Exception`, `Properties`), batched locally the same way `SinkSharp.Sinks.OpenTelemetry`'s OTLP sink is (`BatchSize`/`FlushInterval`, Error/Critical flush immediately), with a bring-your-own `LogsIngestionClient` escape hatch for a custom retry policy or a sovereign-cloud audience.
+
+See [SinkSharp.Sinks.AzureMonitor](src/SinkSharp.Sinks.AzureMonitor) for the full reference, including the exact table schema this sink's JSON shape assumes and how to authenticate with a managed identity in production.
 
 ---
 

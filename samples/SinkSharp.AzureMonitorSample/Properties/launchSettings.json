@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "SinkSharp.AzureMonitorSample": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "AZURE_DCE_ENDPOINT": "",
+        "AZURE_DCR_IMMUTABLE_ID": "",
+        "AZURE_STREAM_NAME": ""
+      }
+    }
+  }
+}

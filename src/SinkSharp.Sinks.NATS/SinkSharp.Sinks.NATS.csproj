@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageId>SinkSharp.Sinks.NATS</PackageId>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <Authors>SinkSharp</Authors>
     <Company>SinkSharp</Company>
     <Copyright>Copyright © 2026 SinkSharp</Copyright>
@@ -20,6 +20,10 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>icon.png</PackageIcon>
     <PackageReleaseNotes>
+v1.0.1 — Native AOT support
+• Works in Native AOT-published apps, with every numeric type going through its own native overload for full precision on high-precision decimal properties
+• Output format and ShrinkToFit truncation/drop behavior are unchanged
+
 v1.0.0 — Initial release
 • NatsLogSink — publishes log events as JSON (same CLEF-like shape as SinkSharp.Sinks.File) to a NATS subject via the official NATS.Net client
 • Typed DeliveryMode: Core (fire-and-forget, fastest, no persistence) or JetStream (persisted to an existing stream, acknowledged, deduplicated via Nats-Msg-Id) — reusing SinkSharp.Sinks.Kafka's exporter skeleton and positioning
@@ -48,3 +52,4 @@ v1.0.0 — Initial release
     <ProjectReference Include="..\SinkSharp.Core\SinkSharp.Core.csproj" />
   </ItemGroup>
 </Project>
+

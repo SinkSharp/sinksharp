@@ -42,6 +42,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.KafkaSample", "Si
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.NatsSample", "SinkSharp.NatsSample\SinkSharp.NatsSample.csproj", "{5240E23E-7157-4BC1-BB5E-2750DB71FCCC}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.AzureMonitorSample", "SinkSharp.AzureMonitorSample\SinkSharp.AzureMonitorSample.csproj", "{A639062A-4218-491D-B867-43D9494B1FBA}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SinkSharp.AlertingSample", "SinkSharp.AlertingSample\SinkSharp.AlertingSample.csproj", "{770A52E9-766B-4416-BABE-C56D51D3CDBF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -128,6 +132,14 @@ Global
 		{5240E23E-7157-4BC1-BB5E-2750DB71FCCC}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{5240E23E-7157-4BC1-BB5E-2750DB71FCCC}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{5240E23E-7157-4BC1-BB5E-2750DB71FCCC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A639062A-4218-491D-B867-43D9494B1FBA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A639062A-4218-491D-B867-43D9494B1FBA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A639062A-4218-491D-B867-43D9494B1FBA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A639062A-4218-491D-B867-43D9494B1FBA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{770A52E9-766B-4416-BABE-C56D51D3CDBF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{770A52E9-766B-4416-BABE-C56D51D3CDBF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{770A52E9-766B-4416-BABE-C56D51D3CDBF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{770A52E9-766B-4416-BABE-C56D51D3CDBF}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
