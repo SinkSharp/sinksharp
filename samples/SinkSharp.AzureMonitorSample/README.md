@@ -46,6 +46,28 @@ Running via Visual Studio (F5) instead of `dotnet run`? Fill the same three vari
 `Properties/launchSettings.json` rather than setting them in a terminal — Visual Studio doesn't
 inherit a shell's `$env:`/`export` assignments.
 
+## All `AzureMonitorSinkOptions` — what this sample sets vs. what's available
+
+This sample only sets a handful of options to keep it short. Here's the full set, so you know
+what else you can tweak:
+
+| Option | Default | This sample | What it does |
+|---|---|---|---|
+| `Endpoint` | *(required)* | from `AZURE_DCE_ENDPOINT` | The DCE URL that accepts ingestion requests. |
+| `DataCollectionRuleId` | *(required)* | from `AZURE_DCR_IMMUTABLE_ID` | The DCR's immutable ID (`dcr-...`), not its display name. |
+| `StreamName` | *(required)* | from `AZURE_STREAM_NAME`, or `Custom-SinkSharpLogs_CL` if unset | Which stream on the DCR these events are shaped for. |
+| `Credential` | `new DefaultAzureCredential()` | left at default | Auth chain: managed identity in Azure, your `az login`/Visual Studio session locally. Swap for `ClientSecretCredential`, `ManagedIdentityCredential`, etc. if you need a specific one. |
+| `IngestionClient` | `null` | left at default (not set) | Bring your own `LogsIngestionClient` instead of letting the sink build one — lets you set a custom retry policy, transport, or `LogsIngestionClientOptions`. When set, `Endpoint`/`Credential` are ignored (`DataCollectionRuleId`/`StreamName` are still required). |
+| `BatchSize` | `250` | **`10`** — small on purpose, so this sample flushes promptly instead of waiting for 250 events that will never arrive | Max events buffered locally before one `UploadAsync` call. |
+| `FlushInterval` | `5s` | **`3s`** | Max time between automatic flushes regardless of batch fill level. Error/Critical always flush immediately regardless of this setting. |
+| `UploadTimeout` | `30s` | **`15s`** | Upper bound on a single `UploadAsync` call, so a hung/slow DCE can't block every subsequent log call indefinitely. |
+| `OnUploadError` | `null` | set — prints rejected-record count + exception message | Callback for when part of a batch is rejected (e.g. a value that doesn't match the destination column's type) while the rest succeeds. Without it, a partial failure is silently accepted. |
+| `MaxFieldLength` | `32,000` | left at default | Truncates `Message`/`Exception`/string `Properties` values over this length before upload (just under Log Analytics' ~32,768-char column cap). Set to `null` to disable truncation entirely. |
+
+There's also `TestConnectionAsync(TimeSpan? timeout = null, CancellationToken ct = default)` on
+`AzureMonitorSink` itself (not an options property) — this sample calls it with no arguments,
+which uses its own default 10-second timeout, independent of `UploadTimeout` above.
+
 ## What it does
 
 First calls `TestConnectionAsync()`, which uploads one real test row (`Category =
